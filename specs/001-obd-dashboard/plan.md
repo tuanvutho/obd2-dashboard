@@ -60,6 +60,9 @@ Dashboard rAF ◀──────────── đọc session.values, uns
 - Mọi vòng lặp bất đồng bộ mang `token`; đổi token = huỷ vòng cũ (khi rớt kết nối, dừng, kết nối lại).
 - Mỗi vòng poll: PID nhanh + PID chậm đến hạn (sắp theo lâu chưa đọc nhất; giới hạn 12 nếu gộp được, 2 nếu không) → chia nhóm ≤ 6 nếu `multiPid` → đọc AT (ATRV) → `cycles++`.
 - Hậu tố `1` chỉ thêm khi `1 + Σ(1+bytes) ≤ 7`.
+- Khả năng adapter nằm trong `caps = { maxPids, respCount }` (biến riêng của phiên, **không** reset ở `#connectEcu`). `info.multiPid / info.respCount / info.maxPids` chỉ là bản hiển thị của `caps` ∧ cài đặt người dùng ∧ xe CAN.
+- `caps` được nạp/lưu qua `settings.adapterCaps[key]` (key = tên thiết bị + chuỗi ATI); session phát sự kiện `caps` để `main.js` ghi localStorage (lớp obd không gọi localStorage).
+- Thứ tự hạ cấp khi treo: hậu tố → maxPids−1 → tắt gộp → bỏ thông số.
 - Thống kê: bộ đếm + timer 1 s tính Hz; độ trễ trung bình trượt theo từng lệnh.
 - `exclusive(fn)`: tạm dừng poller để chạy nhận diện adapter / lệnh tay mà log không lẫn.
 

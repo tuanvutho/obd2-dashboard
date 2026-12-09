@@ -16,6 +16,7 @@ export const STATE_TEXT = {
 };
 
 const MAX_PIDS_PER_REQ = 6;
+const POLL_TIMEOUT = 1200; // FR-065: phản hồi bình thường < 300 ms
 
 function freshInfo() {
   return {
@@ -25,6 +26,7 @@ function freshInfo() {
     isCan: false,
     supported: null, // Set<number> | null (chưa biết)
     multiPid: false,
+    maxPids: 1,
     respCount: false,
   };
 }
@@ -75,6 +77,8 @@ export class ObdSession extends Emitter {
   #suffixTimeouts = 0;
   #timeoutCount = new Map();
   #consecFail = 0;
+  #caps = { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
+  #capsKey = '';
   #rateTimer = null;
   #rateSnap = { cycles: 0, pidReads: 0, cmds: 0, t: 0 };
 
@@ -231,6 +235,7 @@ export class ObdSession extends Emitter {
       if (stale()) return false;
     }
     this.info.elmVersion = r.lines.find((l) => /ELM|STN|OBD|v\d/i.test(l)) || r.lines.join(' ');
+    this.#loadCaps();
     await sleep(300); // một số clone cần nghỉ sau reset
 
     let allFailed = !r.ok;
@@ -279,9 +284,9 @@ export class ObdSession extends Emitter {
     if (stale()) return false;
     this.#refreshUnsupported();
 
-    this.info.respCount = !!this.settings.respCount;
-    this.info.multiPid = !!this.settings.multiPid && this.info.isCan;
-    if (this.info.multiPid) await this.#probeMulti();
+    // FR-025a: không reset điều đã học; chỉ thử gộp nếu chưa biết gì về adapter này.
+    this.#applyCaps();
+    if (this.info.multiPid && !this.#caps.probed) await this.#probeMulti(token);
     if (stale()) return false;
 
     this.#setState('ready', this.info.elmVersion);
@@ -310,19 +315,79 @@ export class ObdSession extends Emitter {
     this.emit('support');
   }
 
-  // Thử gộp 2 PID; nếu xe/adapter không trả đủ thì tắt chế độ gộp.
-  async #probeMulti() {
-    const cand = Object.values(PIDS).filter((d) => d.kind === 'obd' && this.info.supported.has(d.pid)).slice(0, 3);
-    if (cand.length < 2) {
-      this.info.multiPid = false;
-      return;
+  // ---------------------------------------------------------------- khả năng adapter (FR-025, FR-025a)
+
+  #loadCaps() {
+    this.#capsKey = `${this.transport?.name || '?'}|${this.info.elmVersion || '?'}`;
+    const saved = this.settings.adapterCaps?.[this.#capsKey];
+    this.#caps = saved
+      ? { maxPids: Math.max(1, Math.min(MAX_PIDS_PER_REQ, +saved.maxPids || 1)), respCount: saved.respCount !== false, probed: true }
+      : { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
+    if (saved) this.addLog('info', `Dùng thông số đã học cho "${this.#capsKey}": tối đa ${this.#caps.maxPids} PID/lệnh, hậu tố ${this.#caps.respCount ? 'bật' : 'tắt'}`);
+  }
+
+  #applyCaps() {
+    const c = this.#caps;
+    this.info.maxPids = c.maxPids;
+    this.info.multiPid = !!this.settings.multiPid && this.info.isCan && c.maxPids >= 2;
+    this.info.respCount = !!this.settings.respCount && c.respCount;
+  }
+
+  #learn(patch, reason) {
+    Object.assign(this.#caps, patch);
+    this.#applyCaps();
+    if (reason) this.addLog('info', reason);
+    const { maxPids, respCount } = this.#caps;
+    this.settings.adapterCaps = { ...(this.settings.adapterCaps || {}), [this.#capsKey]: { maxPids, respCount } };
+    this.emit('caps', this.#capsKey, this.#caps);
+  }
+
+  /** Gọi lại khi người dùng đổi cài đặt gộp PID / hậu tố. */
+  refreshCaps() {
+    this.#applyCaps();
+  }
+
+  /** Quên điều đã học về adapter hiện tại; lần dò ECU sau sẽ thử gộp lại từ đầu. */
+  forgetCaps() {
+    if (this.settings.adapterCaps) delete this.settings.adapterCaps[this.#capsKey];
+    this.#caps = { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
+    this.#applyCaps();
+    this.emit('caps', this.#capsKey, null);
+  }
+
+  // Thử gộp 6 → 4 → 3 → 2 PID, lấy mức lớn nhất adapter trả đủ dữ liệu.
+  async #probeMulti(token) {
+    const cand = Object.values(PIDS).filter((d) => d.kind === 'obd' && this.info.supported.has(d.pid));
+    let best = 1;
+    for (const n of [6, 4, 3, 2].filter((x) => x <= cand.length)) {
+      const g = cand.slice(0, n);
+      const cmd = '01' + g.map((d) => hex2(d.pid)).join('');
+      const r = await this.elm.send(cmd, { timeout: 1000 });
+      if (token !== this.#loopToken) return;
+      const got = r.ok ? parseMode01(r.lines) : new Map();
+      if (g.every((d) => got.has(d.pid))) {
+        best = n;
+        break;
+      }
+      this.addLog('info', `Thử gộp ${n} PID (${cmd}): ${r.error || 'thiếu dữ liệu'}`);
+      if (r.error === '?') break; // adapter không hiểu gộp PID
     }
-    const cmd = '01' + cand.map((d) => hex2(d.pid)).join('');
-    const r = await this.elm.send(cmd, { timeout: 3000 });
-    const got = r.ok ? parseMode01(r.lines) : new Map();
-    const ok = cand.every((d) => got.has(d.pid));
-    this.info.multiPid = ok;
-    this.addLog('info', ok ? `Gộp PID: hoạt động (${cmd})` : `Gộp PID: không hỗ trợ (${r.error || 'thiếu dữ liệu'}) → đọc từng PID`);
+    this.#caps.probed = true;
+    this.#learn(
+      { maxPids: best },
+      best >= 2 ? `Gộp PID: tối đa ${best} PID/lệnh` : 'Gộp PID: không hoạt động → đọc từng PID',
+    );
+  }
+
+  // Lệnh gộp lỗi: '?' → tắt ngay; lỗi khác 2 lần → giảm số PID/lệnh xuống N−1.
+  #multiFailed(g, reason) {
+    if (reason !== '?' && ++this.#multiFail < 2) return;
+    this.#multiFail = 0;
+    const n = reason === '?' ? 1 : Math.min(this.#caps.maxPids, g.length - 1);
+    this.#learn(
+      { maxPids: n },
+      n >= 2 ? `Lệnh gộp ${g.length} PID lỗi (${reason}) → giảm còn ${n} PID/lệnh` : `Gộp PID lỗi (${reason}) → đọc từng PID`,
+    );
   }
 
   // ---------------------------------------------------------------- vòng đọc
@@ -352,7 +417,8 @@ export class ObdSession extends Emitter {
       const slowMs = Math.max(100, +this.settings.slowIntervalMs || 1000);
       const age = (d) => now - (this.#lastRead.get(d.key) ?? -1e9);
       let slow = defs.filter((d) => !d.fast && age(d) >= slowMs).sort((a, b) => age(b) - age(a));
-      slow = slow.slice(0, this.info.multiPid ? MAX_PIDS_PER_REQ * 2 : fast.length ? 2 : 4);
+      const per = this.info.multiPid ? this.info.maxPids : 1;
+      slow = slow.slice(0, this.info.multiPid ? per * 2 : fast.length ? 2 : 4);
       const batch = [...fast, ...slow];
       if (!batch.length) {
         await sleep(defs.length ? 30 : 200);
@@ -362,11 +428,7 @@ export class ObdSession extends Emitter {
       this.#cycleBusy = true;
       const obd = batch.filter((d) => d.kind === 'obd');
       const groups = [];
-      if (this.info.multiPid) {
-        for (let i = 0; i < obd.length; i += MAX_PIDS_PER_REQ) groups.push(obd.slice(i, i + MAX_PIDS_PER_REQ));
-      } else {
-        obd.forEach((d) => groups.push([d]));
-      }
+      for (let i = 0; i < obd.length; i += per) groups.push(obd.slice(i, i + per));
       for (const g of groups) {
         if (token !== this.#loopToken) break;
         await this.#readGroup(g);
@@ -387,20 +449,16 @@ export class ObdSession extends Emitter {
     const frameBytes = 1 + g.reduce((s, d) => s + 1 + d.bytes, 0);
     const useCount = this.info.respCount && frameBytes <= 7; // chỉ khi chắc chắn vừa 1 frame CAN
     const cmd = '01' + g.map((d) => hex2(d.pid)).join('') + (useCount ? '1' : '');
-    const r = await this.elm.send(cmd, { timeout: 2000 });
+    const r = await this.elm.send(cmd, { timeout: POLL_TIMEOUT });
     if (!this.elm) return;
 
     if (!r.ok) {
       if (r.error === '?' && useCount) {
-        this.info.respCount = false;
-        this.addLog('info', 'Adapter không hiểu hậu tố số phản hồi → tắt');
+        this.#learn({ respCount: false }, 'Adapter không hiểu hậu tố số phản hồi → tắt');
         return this.#readGroup(g);
       }
       if (g.length > 1 && (r.error === '?' || r.error === 'NO DATA')) {
-        if (r.error === '?' || ++this.#multiFail >= 2) {
-          this.info.multiPid = false;
-          this.addLog('info', `Gộp PID lỗi (${r.error}) → chuyển sang đọc từng PID`);
-        }
+        this.#multiFailed(g, r.error);
         for (const d of g) await this.#readGroup([d]);
         return;
       }
@@ -439,27 +497,18 @@ export class ObdSession extends Emitter {
       if (g.length > 1) this.#multiFail = 0;
     } else {
       this.#consecFail++;
-      if (g.length > 1 && ++this.#multiFail >= 2) {
-        this.info.multiPid = false;
-        this.addLog('info', 'Không tách được phản hồi gộp → đọc từng PID');
-      }
+      if (g.length > 1) this.#multiFailed(g, 'không tách được phản hồi');
     }
   }
 
   // FR-029: clone "khai" hỗ trợ nhưng treo → hạ cấp dần: hậu tố → gộp PID → bỏ thông số.
   #onTimeout(g, useCount) {
     if (useCount) {
-      if (++this.#suffixTimeouts >= 2) {
-        this.info.respCount = false;
-        this.addLog('info', 'Lệnh có hậu tố số phản hồi bị timeout 2 lần → tắt hậu tố');
-      }
+      if (++this.#suffixTimeouts >= 2) this.#learn({ respCount: false }, 'Lệnh có hậu tố số phản hồi bị timeout 2 lần → tắt hậu tố');
       return;
     }
     if (g.length > 1) {
-      if (++this.#multiFail >= 2) {
-        this.info.multiPid = false;
-        this.addLog('info', 'Lệnh gộp PID bị timeout 2 lần → chuyển sang đọc từng PID');
-      }
+      this.#multiFailed(g, 'TIMEOUT');
       return;
     }
     this.#countSingleTimeout(g[0]);
@@ -476,7 +525,7 @@ export class ObdSession extends Emitter {
   }
 
   async #readAt(d) {
-    const r = await this.elm.send(d.cmd, { timeout: 2000 });
+    const r = await this.elm.send(d.cmd, { timeout: POLL_TIMEOUT });
     if (!r.ok) {
       if (r.error === '?') {
         this.unsupported.add(d.key);
@@ -609,7 +658,10 @@ function judgeAdapter(results) {
     else out.push(`ATI báo v${ver[1]}.`);
   }
   if (ib) {
-    if (ib.ok) out.push('ATIB 15 → OK: firmware nhận lệnh này (theo kinh nghiệm cộng đồng: hành vi của bản v2.2+; lưu ý vài clone trả OK cho mọi lệnh).');
+    if (ib.ok && ib.text.trim().toUpperCase() === 'OK')
+      out.push('ATIB 15 → OK: firmware nhận lệnh này (theo kinh nghiệm cộng đồng: hành vi của bản v2.2+; lưu ý vài clone trả OK cho mọi lệnh).');
+    else if (ib.ok)
+      out.push(`ATIB 15 → "${ib.text}": phản hồi không chuẩn (ELM thật chỉ trả "OK") → clone "gật đầu mọi lệnh", đừng tin số phiên bản ATI.`);
     else out.push(`ATIB 15 → ${ib.text}: firmware không nhận (thường gặp ở clone kiểu v1.4/v1.5).`);
   }
   out.push('Các kết luận trên chỉ mang tính tham khảo – nên so với phản hồi thô bên dưới.');

@@ -62,11 +62,16 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-022** Chỉ đọc thông số có trên **trang đang hiển thị**.
 - **FR-023** Đọc `0100`, rồi `0120` / `0140` nếu bit tương ứng bật, để biết xe hỗ trợ PID nào; thông số không hỗ trợ thì không đọc và hiện "Xe không hỗ trợ".
 - **FR-024** PID trả `NO DATA` 3 lần liên tiếp → coi như không hỗ trợ.
-- **FR-025** Nếu xe dùng CAN (ATDPN 6–C): gộp tối đa 6 PID mỗi lệnh (vd `010C0D`), kiểm tra thử lúc khởi tạo; tự tắt nếu adapter trả `?` hoặc không tách được phản hồi 2 lần.
+- **FR-025** Nếu xe dùng CAN (ATDPN 6–C): gộp nhiều PID mỗi lệnh (vd `010C0D`). Số PID tối đa mỗi lệnh (**maxPids**, trần 6) do adapter quyết định:
+  - Lúc khởi tạo, thử lần lượt gộp 6 → 4 → 3 → 2 PID xe hỗ trợ (timeout ngắn 1 s), lấy mức lớn nhất trả đủ dữ liệu; không mức nào được → tắt gộp.
+  - Khi đang chạy, lệnh gộp N PID lỗi/timeout 2 lần → maxPids = N − 1; maxPids < 2 → tắt gộp.
+  - Adapter trả `?` cho lệnh gộp → tắt gộp ngay.
+  - *Ví dụ thật:* clone ELM327 v2.1 trên xe CAN 11/500 trả đúng `010C0D05` (3 PID, 2 frame) nhưng treo với `010C0D0511` (4 PID).
+- **FR-025a** Những gì đã học về adapter (maxPids, có hỗ trợ hậu tố hay không) **không bị reset** khi dò lại ECU (FR-028), chỉ reset khi người dùng kết nối phiên mới. Kết quả được lưu theo adapter (tên thiết bị + chuỗi ATI) trong cấu hình, lần sau dùng luôn, bỏ qua bước thử gộp.
 - **FR-026** Thêm hậu tố số phản hồi (vd `010C1`) khi chắc chắn phản hồi vừa 1 frame CAN (≤ 7 byte); tự tắt nếu adapter trả `?`.
 - **FR-027** Tách được phản hồi nhiều frame CAN dạng `00E` / `0: …` / `1: …`.
 - **FR-028** 10 lệnh lỗi liên tiếp → dò lại kết nối ECU (vd tắt máy rồi nổ lại).
-- **FR-029** Tự hạ cấp khi **timeout** (clone "khai" hỗ trợ nhưng treo): lệnh có hậu tố số phản hồi timeout 2 lần → tắt hậu tố; lệnh gộp PID timeout 2 lần → tắt gộp; một thông số đọc riêng timeout 3 lần liên tiếp → coi như không hỗ trợ. Mỗi lần hạ cấp ghi lý do vào log.
+- **FR-029** Tự hạ cấp khi **timeout** (clone "khai" hỗ trợ nhưng treo): lệnh có hậu tố số phản hồi timeout 2 lần → tắt hậu tố; lệnh gộp PID timeout 2 lần → giảm maxPids (FR-025); một thông số đọc riêng timeout 3 lần liên tiếp → coi như không hỗ trợ. Mỗi lần hạ cấp ghi lý do vào log.
 
 ### Dashboard (US1, US2)
 
@@ -93,7 +98,8 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-060** Log lệnh / phản hồi thô (có thời gian, độ trễ), tạm dừng, lọc chỉ lỗi, sao chép, xoá.
 - **FR-061** Số liệu: tần số vòng đọc (Hz), giá trị/giây, lệnh/giây, độ trễ trung bình & gần nhất, bảng độ trễ theo từng lệnh (gần nhất / TB / min / max / số lần / lỗi); lỗi gồm cả timeout để biết lệnh nào bị treo.
 - **FR-062** Đếm số lần rớt kết nối và số lần kết nối lại thành công, timeout, NO DATA, lỗi.
-- **FR-063** Nút "Nhận diện adapter": gửi `ATI`, `AT@1`, `STI`, `STDI`, `ATDP`, `ATRV`, `ATIB 15` (sau đó `ATIB 10` để trả về mặc định), hiện phản hồi thô và nhận xét tham khảo (có chip STN không; v1.5/v2.1 hay bị clone khai; ATIB 15 được nhận → hành vi v2.2+, bị từ chối → thường là clone v1.4/v1.5).
+- **FR-063** Nút "Nhận diện adapter": gửi `ATI`, `AT@1`, `STI`, `STDI`, `ATDP`, `ATRV`, `ATIB 15` (sau đó `ATIB 10` để trả về mặc định), hiện phản hồi thô và nhận xét tham khảo (có chip STN không; v1.5/v2.1 hay bị clone khai; ATIB 15: trả đúng `OK` → hành vi v2.2+; trả `?` → thường là clone v1.4/v1.5; trả chuỗi khác kèm OK (vd `KBusBaud=10400 OK`) → clone "gật đầu mọi lệnh", firmware không chuẩn).
+- **FR-065** Poller dùng timeout 1,2 s cho mỗi lệnh đọc PID (phản hồi bình thường < 300 ms) để hạ cấp nhanh khi adapter treo; khởi tạo và lệnh tay giữ timeout dài.
 - **FR-064** Gửi lệnh thô bằng tay; đọc lại danh sách PID hỗ trợ; nút giả lập rớt kết nối (chỉ ở demo).
 
 ### Triển khai
@@ -122,6 +128,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 
 ## Câu hỏi còn mở
 
-- Ý nghĩa thật của `ATIB 15` trên từng đời firmware cần kiểm lại bằng adapter thật (đang theo kinh nghiệm cộng đồng).
+- Ý nghĩa thật của `ATIB 15` trên từng đời firmware cần kiểm lại bằng adapter thật (đang theo kinh nghiệm cộng đồng). Đã biết: clone "ELM327 v2.1" (OBDII, FFF0) trả `KBusBaud=10400 OK` cho cả `ATIB15` lẫn `ATIB10`.
+- Clone có thể tự ngủ khi điện áp < ~13 V (tắt máy) → BLE rớt và không kết nối lại được tới khi nổ máy. Đây là hành vi phần cứng, app chỉ cần tiếp tục thử lại.
 - Chrome Android có hỗ trợ Web Serial qua Bluetooth SPP chưa (để dùng kênh "vLinker MC-Android")?
 - `getDevices()` trên Chrome Android có bật sẵn không, hay cần flag?

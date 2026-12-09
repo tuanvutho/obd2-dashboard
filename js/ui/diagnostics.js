@@ -26,6 +26,10 @@ export class Diagnostics {
       }
     });
     $('btnSimDrop').addEventListener('click', () => session.transport?.simulateDrop?.());
+    $('btnForgetCaps').addEventListener('click', () => {
+      session.forgetCaps();
+      this.toast('Đã quên – lần dò ECU sau sẽ thử gộp PID lại từ đầu');
+    });
     $('rawForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const cmd = $('rawCmd').value.trim().toUpperCase();
@@ -82,7 +86,7 @@ export class Diagnostics {
       ['Tần số vòng đọc', `${st.hz.toFixed(1)} Hz`, `${st.cycles} vòng`],
       ['Giá trị / giây', `${st.pidHz.toFixed(1)}`, `${st.cmdHz.toFixed(1)} lệnh/s`],
       ['Độ trễ TB', `${st.avgLatency.toFixed(0)} ms`, `gần nhất ${st.lastLatency.toFixed(0)} ms`],
-      ['Gộp PID', yesNo(inf.multiPid), `Hậu tố đếm: ${yesNo(inf.respCount)}`],
+      ['Gộp PID', inf.multiPid ? `Có (tối đa ${inf.maxPids})` : 'Không', `Hậu tố đếm: ${yesNo(inf.respCount)}`],
       ['Rớt kết nối', `${st.disconnects}`, `kết nối lại thành công ${st.reconnects} · thời gian ${uptime}`],
       ['Lỗi', `${st.errors + st.timeouts}`, `timeout ${st.timeouts} · NO DATA ${st.noData}`],
     ];

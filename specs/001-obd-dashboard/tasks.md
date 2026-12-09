@@ -41,7 +41,15 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T24 Bảng độ trễ ghi cả timeout theo từng lệnh (FR-061)
 - [x] T25 Hạ cấp khi timeout: hậu tố → gộp PID → bỏ thông số (FR-029)
 - [~] T26 Ngắt GATT cũ trước khi kết nối lại (FR-004)
-- [ ] T27 Thử lại trên xe, xác nhận lệnh nào gây timeout qua log và cập nhật spec
+- [x] T27 Đọc log thật: `010C0D0511` (4 PID) luôn timeout, `010C0D05` (3 PID) OK; dò lại ECU bật lại gộp PID → lặp vô hạn; ATIB15/ATIB10 đều trả `KBusBaud=10400 OK`; BLE rớt khi tắt máy (12,5 V)
+
+## Sửa sau log lần 2
+
+- [x] T28 maxPids thích nghi: thử 6→4→3→2 lúc khởi tạo, giảm dần khi chạy (FR-025)
+- [x] T29 Giữ điều đã học qua lần dò lại ECU; lưu theo adapter trong `settings.adapterCaps` (FR-025a)
+- [x] T30 Timeout 1,2 s cho lệnh poll (FR-065)
+- [x] T31 Nhận xét ATIB 15: phản hồi khác `OK` chuẩn → clone (FR-063)
+- [ ] T32 Thử lại trên xe với clone v2.1: kỳ vọng đọc được RPM/tốc độ, maxPids = 3
 
 ## Kiểm thử chấp nhận
 

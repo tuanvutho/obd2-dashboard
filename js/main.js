@@ -45,6 +45,7 @@ const editor = new WidgetEditor($('widgetDlg'));
 const diag = new Diagnostics($('diag'), session, toast);
 
 dashboard.on('activepids', (set) => session.setActive(set));
+session.on('caps', persist); // FR-025a: lưu điều đã học về adapter
 dashboard.on('change', persist);
 dashboard.on('tap', () => showBar());
 dashboard.on('pagechange', (p) => {
@@ -274,8 +275,7 @@ settingsDlg.addEventListener('close', () => {
   const { bad } = parseUuidList(settings.customUuids);
   if (bad.length) toast(`UUID không hợp lệ: ${bad.join(', ')}`, 5000);
   // Nếu tắt gộp PID / hậu tố trong lúc đang chạy thì áp dụng ngay.
-  if (!settings.multiPid) session.info.multiPid = false;
-  if (!settings.respCount) session.info.respCount = false;
+  session.refreshCaps();
   applyDisplaySettings();
   persist();
 });

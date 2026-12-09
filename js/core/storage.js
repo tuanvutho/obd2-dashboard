@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS = {
   wakeLock: true,           // giữ màn hình sáng
   autoHideBar: true,        // tự ẩn thanh trên khi đang chạy
   lastDevice: null,         // { id, name } thiết bị BLE dùng lần trước
+  adapterCaps: {},          // điều đã học theo adapter: { "<tên>|<ATI>": { maxPids, respCount } }
 };
 
 let counter = Date.now() % 1e6;
@@ -126,10 +127,12 @@ export function sanitizeConfig(raw) {
           widgets: Array.isArray(p.widgets) ? p.widgets.map(sanitizeWidget).filter(Boolean) : [],
         }))
     : [];
+  const settings = { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) };
+  if (!settings.adapterCaps || typeof settings.adapterCaps !== 'object') settings.adapterCaps = {};
   return {
     version: 1,
     pages: pages.length ? pages : def.pages,
-    settings: { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) },
+    settings,
   };
 }
 

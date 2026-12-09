@@ -35,7 +35,10 @@
     "mirror": false,
     "wakeLock": true,
     "autoHideBar": true,
-    "lastDevice": null        // { id, name } thiết bị BLE lần trước
+    "lastDevice": null,       // { id, name } thiết bị BLE lần trước
+    "adapterCaps": {          // điều đã học theo adapter (FR-025a); key = "<tên thiết bị>|<chuỗi ATI>"
+      "OBDII|ELM327 v2.1": { "maxPids": 3, "respCount": true }
+    }
   }
 }
 ```
