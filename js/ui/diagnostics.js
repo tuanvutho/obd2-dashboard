@@ -7,6 +7,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 export class Diagnostics {
   #timer = null;
   #logSeq = -1;
+  #busText = '';
 
   constructor(root, session, toast) {
     this.root = root;
@@ -38,6 +39,15 @@ export class Diagnostics {
         await session.sendRaw(cmd);
       } catch (err) {
         this.toast(err.message);
+      }
+    });
+    $('btnBusListen').addEventListener('click', () => this.#listenBus());
+    $('btnBusCopy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(this.#busText);
+        this.toast('Đã sao chép kết quả nghe bus');
+      } catch {
+        this.toast('Không sao chép được (trình duyệt chặn clipboard)');
       }
     });
     $('logPause').addEventListener('change', (e) => (session.logPaused = e.target.checked));
@@ -146,6 +156,77 @@ export class Diagnostics {
       })
       .join('');
     if (atBottom) view.scrollTop = view.scrollHeight;
+  }
+
+  // FR-066: nghe bus thụ động, hiện bảng gom theo ID cập nhật trong lúc nghe.
+  async #listenBus() {
+    const btn = this.$('btnBusListen');
+    if (btn.disabled) return;
+    const mode = this.$('busMode').value;
+    const dur = +this.$('busDur').value || 20;
+    const out = this.$('busOut');
+    const copyBtn = this.$('btnBusCopy');
+    copyBtn.hidden = true;
+    btn.disabled = true;
+    const t0 = Date.now();
+    const tick = () => (btn.textContent = `Đang nghe… ${Math.max(0, Math.ceil(dur - (Date.now() - t0) / 1000))} s`);
+    tick();
+    const countdown = setInterval(tick, 500);
+    out.innerHTML = '<p class="hint">Đang cài bộ lọc và bắt đầu nghe…</p>';
+    try {
+      const r = await this.session.listenBus({
+        mode,
+        durationMs: dur * 1000,
+        onProgress: (stats, t) => (out.innerHTML = this.#busTable(stats, t, mode)),
+      });
+      let html = this.#busTable(r.stats, r.durationS, mode, true);
+      if (r.setupErrors.length) html = `<p class="warn">Adapter không nhận lệnh: ${esc(r.setupErrors.join(' · '))}</p>` + html;
+      if (r.error) html = `<p class="warn">Kết thúc bất thường: ${esc(r.error)} (dừng do ${esc(r.stoppedBy)})</p>` + html;
+      out.innerHTML = html;
+      const inf = this.session.info;
+      const head = `Nghe bus – ${mode === 'all' ? 'tất cả gói tin' : 'chẩn đoán 7xx'} – ${new Date().toLocaleString('vi-VN')} – adapter ${inf.elmVersion || '?'}${r.setupErrors.length ? ` – lỗi cài đặt: ${r.setupErrors.join(', ')}` : ''}`;
+      this.#busText = r.stats.toText(r.durationS, head);
+      copyBtn.hidden = false;
+    } catch (e) {
+      out.innerHTML = `<p class="warn">${esc(e.message)}</p>`;
+    } finally {
+      clearInterval(countdown);
+      btn.disabled = false;
+      btn.textContent = 'Nghe bus';
+    }
+  }
+
+  #busTable(stats, durationS, mode, final = false) {
+    const rows = stats.list(durationS);
+    const MAX = 80;
+    const summary = `<p class="hint">${stats.frames} gói trong ${durationS.toFixed(1)} s (${(stats.frames / Math.max(0.001, durationS)).toFixed(1)} gói/s), ${rows.length} nhóm${rows.length > MAX ? ` – hiện ${MAX} nhóm đầu, "Sao chép" lấy đủ` : ''}</p>`;
+    const table =
+      '<table class="lat"><thead><tr><th>ID</th><th>Nội dung</th><th>Số lần</th><th>Lần/s</th><th>Dữ liệu gần nhất</th></tr></thead><tbody>' +
+      (rows
+        .slice(0, MAX)
+        .map((g) => `<tr><td>${esc(g.id)}</td><td>${esc(g.text || g.name)}</td><td>${g.count}</td><td>${g.rate.toFixed(1)}</td><td class="mono">${esc(g.last)}</td></tr>`)
+        .join('') || '<tr><td colspan="5">Chưa nghe thấy gói nào</td></tr>') +
+      '</tbody></table>';
+    const other = [...stats.other].map(([k, n]) => `${esc(k)} ×${n}`).join(' · ');
+    let verdict = '';
+    if (final) {
+      const v = [];
+      const asks = rows.filter((g) => g.text.startsWith('Hỏi'));
+      if (asks.length) v.push(`Có thiết bị khác đang hỏi ECU (${asks.map((g) => g.text.replace(/^Hỏi /, '').split(' – ')[0]).join(', ')}) – app đang ngừng đọc nên đây không phải câu hỏi của app.`);
+      else if (stats.frames) v.push('Không thấy thiết bị nào khác hỏi ECU trong lúc nghe.');
+      const own = rows.filter((g) => g.id.length === 3 && parseInt(g.id, 16) < 0x700);
+      if (mode === 'all') {
+        v.push(
+          own.length
+            ? `Cổng OBD thấy ${own.length} ID dữ liệu xe tự phát (dưới 700) – có thể đọc trực tiếp nếu giải mã được.`
+            : 'Không thấy dữ liệu xe tự phát – cổng OBD có thể đi qua gateway, chỉ trả lời khi được hỏi.',
+        );
+      }
+      if (!stats.frames) v.push('Không nghe thấy gói nào: xe chưa bật chìa khoá, adapter không hỗ trợ ATMA, hoặc bộ lọc không khớp.');
+      if (stats.other.size) v.push('Có dòng lạ/lỗi từ adapter (xem bên dưới) – adapter clone có thể không chịu được nghe lâu.');
+      verdict = `<ul>${v.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    }
+    return summary + verdict + table + (other ? `<p class="hint">Dòng khác: ${other}</p>` : '');
   }
 
   async #identify() {

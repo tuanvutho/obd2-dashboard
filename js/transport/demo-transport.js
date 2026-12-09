@@ -121,9 +121,61 @@ export class DemoTransport extends Transport {
   #searched = false;
   #busy = false;
 
+  #mon = null; // timer khi đang ATMA (FR-066)
+
   #reset() {
-    this.#st = { echo: true, lf: true, spaces: true, headers: false };
+    this.#stopMonitor();
+    this.#st = { echo: true, lf: true, spaces: true, headers: false, caf: true, cf: 0, cm: 0 };
     this.#searched = false;
+  }
+
+  // ------------------------------------------------ nghe bus (FR-066)
+  // Giả lập một HUD hỏi 7DF mỗi 200 ms (ECU trả 7E8 sau ~20 ms) và hai gói tin tự phát
+  // 20 lần/giây. ID 1A0 / 2B0 là ID bịa cho demo, KHÔNG phải mã thật của hãng nào.
+  #startMonitor() {
+    const HUD_PIDS = [0x0d, 0x0c, 0x05, 0x10, 0x04];
+    let tick = 0;
+    let hudIdx = 0;
+    this.#mon = setInterval(() => {
+      tick++;
+      const car = this.#car;
+      const frames = [];
+      if (car.engineOn) {
+        if (tick % 2 === 0) {
+          const kmh = Math.round(car.speed * 100);
+          frames.push([0x1a0, [0x00, 0x00, 0x00, 0x00, 0x00, (kmh >> 8) & 0xff, kmh & 0xff, tick & 0xff]]);
+          const r = Math.round(car.rpm);
+          frames.push([0x2b0, [(r >> 8) & 0xff, r & 0xff, Math.round(car.throttle * 2) & 0xff, 0, 0, 0, 0, 0]]);
+        }
+        if (tick % 8 === 0) {
+          const pid = HUD_PIDS[hudIdx++ % HUD_PIDS.length];
+          frames.push([0x7df, [0x02, 0x01, pid, 0x55, 0x55, 0x55, 0x55, 0x55]]);
+          const b = car.bytesFor(pid);
+          const pay = [0x41, pid, ...b];
+          frames.push([0x7e8, [pay.length, ...pay, ...Array(7 - pay.length).fill(0x55)]]);
+        }
+      }
+      const st = this.#st;
+      const eol = st.lf ? '\r\n' : '\r';
+      const sep = st.spaces ? ' ' : '';
+      let out = '';
+      for (const [id, bytes] of frames) {
+        if ((id & st.cm) !== (st.cf & st.cm)) continue;
+        let data = bytes;
+        if (st.caf && bytes[0] < 0x10) data = bytes.slice(1, 1 + bytes[0]); // CAF bật: bỏ PCI + đệm
+        const parts = data.map(hex2);
+        if (st.headers) parts.unshift(id.toString(16).toUpperCase().padStart(3, '0'));
+        out += parts.join(sep) + eol;
+      }
+      if (out) this.#emitChunked(out);
+    }, 25);
+  }
+
+  #stopMonitor() {
+    if (!this.#mon) return false;
+    clearInterval(this.#mon);
+    this.#mon = null;
+    return true;
   }
 
   async connect() {
@@ -141,6 +193,7 @@ export class DemoTransport extends Transport {
 
   async disconnect() {
     clearInterval(this.#timer);
+    this.#stopMonitor();
     if (!this.connected) return;
     this.connected = false;
     this.emit('disconnect', { expected: true });
@@ -150,6 +203,7 @@ export class DemoTransport extends Transport {
   simulateDrop() {
     if (!this.connected) return;
     clearInterval(this.#timer);
+    this.#stopMonitor();
     this.connected = false;
     this.emit('disconnect', { expected: false });
   }
@@ -169,6 +223,12 @@ export class DemoTransport extends Transport {
 
   async write(text) {
     if (!this.connected) throw new Error('Chưa kết nối');
+    // Đang ATMA: ký tự bất kỳ làm dừng nghe (ký tự đó bị bỏ), rồi in dấu nhắc.
+    if (this.#stopMonitor()) {
+      const eol = this.#st.lf ? '\r\n' : '\r';
+      setTimeout(() => this.#emitChunked(eol + '>'), 30);
+      return;
+    }
     // Có thể bị chia nhỏ; ELM xử lý khi gặp '\r'.
     this._in = (this._in || '') + text;
     let i;
@@ -186,6 +246,12 @@ export class DemoTransport extends Transport {
     let delay = 18 + Math.random() * 22; // giống độ trễ BLE thực tế
     let body;
 
+    if (cmd === 'ATMA') {
+      // Không có '>' cho tới khi bị dừng.
+      if (st.echo) setTimeout(() => this.#emitChunked(rawCmd + '\r'), 10);
+      setTimeout(() => this.#startMonitor(), 20);
+      return;
+    }
     if (cmd.startsWith('AT')) {
       body = this.#at(cmd.slice(2));
       if (cmd === 'ATZ') delay = 600;
@@ -229,6 +295,10 @@ export class DemoTransport extends Transport {
     if (c === 'L0' || c === 'L1') { st.lf = c === 'L1'; return 'OK'; }
     if (c === 'S0' || c === 'S1') { st.spaces = c === 'S1'; return 'OK'; }
     if (c === 'H0' || c === 'H1') { st.headers = c === 'H1'; return 'OK'; }
+    if (c === 'CAF0' || c === 'CAF1') { st.caf = c === 'CAF1'; return 'OK'; }
+    if (/^CF[0-9A-F]{3}$/.test(c)) { st.cf = parseInt(c.slice(2), 16); return 'OK'; }
+    if (/^CM[0-9A-F]{3}$/.test(c)) { st.cm = parseInt(c.slice(2), 16); return 'OK'; }
+    if (c === 'AR') { st.cf = 0; st.cm = 0; return 'OK'; }
     if (c.startsWith('SP') || c.startsWith('AT') || c.startsWith('ST') || c === 'D') return 'OK';
     if (c === 'RV') return `${this.#car.volt.toFixed(1)}V`;
     if (c === 'DP') return 'AUTO, ISO 15765-4 (CAN 11/500)';

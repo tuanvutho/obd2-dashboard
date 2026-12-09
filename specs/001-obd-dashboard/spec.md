@@ -102,6 +102,10 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-062** Đếm số lần rớt kết nối và số lần kết nối lại thành công, timeout, NO DATA, lỗi.
 - **FR-063** Nút "Nhận diện adapter": gửi `ATI`, `AT@1`, `STI`, `STDI`, `ATDP`, `ATRV`, `ATIB 15` (sau đó `ATIB 10` để trả về mặc định), hiện phản hồi thô và nhận xét tham khảo (có chip STN không; v1.5/v2.1 hay bị clone khai; ATIB 15: trả đúng `OK` → hành vi v2.2+; trả `?` → thường là clone v1.4/v1.5; trả chuỗi khác kèm OK (vd `KBusBaud=10400 OK`) → clone "gật đầu mọi lệnh", firmware không chuẩn).
 - **FR-065** Poller dùng timeout 1,2 s cho mỗi lệnh đọc PID (phản hồi bình thường < 300 ms) để hạ cấp nhanh khi adapter treo; khởi tạo và lệnh tay giữ timeout dài.
+- **FR-066** Nút "Nghe bus" (chỉ đọc, không gửi gì lên bus xe): tạm dừng vòng đọc, cho adapter nghe thụ động bằng `ATMA` trong 10 / 20 / 30 s rồi trả lại cài đặt cũ và đọc tiếp. Hai chế độ:
+  - **Chẩn đoán** – chỉ gói tin ID `7xx` (`ATCF 700` + `ATCM 700`): thấy thiết bị khác (vd HUD) hỏi gì và ECU trả lời gì.
+  - **Tất cả** – mọi gói tin (`ATCF 000` + `ATCM 000`): xem cổng OBD có thấy dữ liệu xe tự phát (ID riêng của hãng) hay không.
+  Trong lúc nghe bật `ATH1` (hiện ID), `ATS1`, `ATCAF0` (in đủ 8 byte thô); xong gửi `ATAR`, `ATCAF1`, `ATS0`, `ATH0`. Dừng nghe bằng một ký tự không phải CR (CR sẽ lặp lại lệnh). Kết quả gom theo ID (và theo dịch vụ + PID với gói chẩn đoán một frame): số lần, lần/giây, dữ liệu gần nhất, giải nghĩa ("Hỏi 0105 – Nước mát" / "Trả 0105 – Nước mát = 80 °C"). Báo tổng số gói, gói/giây, lý do dừng (hết giờ / adapter tự dừng vd `BUFFER FULL`), dòng lỗi. Có nút sao chép kết quả dạng chữ. Log chỉ ghi lệnh và tóm tắt, không ghi từng gói. Demo giả lập một HUD hỏi định kỳ và vài gói tin tự phát.
 - **FR-064** Gửi lệnh thô bằng tay; đọc lại danh sách PID hỗ trợ; nút giả lập rớt kết nối (chỉ ở demo).
 
 ### Triển khai

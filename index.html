@@ -65,6 +65,25 @@
       <div id="identifyOut" class="identify" hidden></div>
 
       <details open>
+        <summary>Nghe bus – chỉ nghe, không gửi gì lên xe</summary>
+        <div class="diag-row bus-ctl">
+          <select id="busMode" aria-label="Chế độ nghe">
+            <option value="diag">Chẩn đoán (ID 7xx)</option>
+            <option value="all">Tất cả gói tin</option>
+          </select>
+          <select id="busDur" aria-label="Thời gian nghe">
+            <option value="10">10 s</option>
+            <option value="20" selected>20 s</option>
+            <option value="30">30 s</option>
+          </select>
+          <button id="btnBusListen">Nghe bus</button>
+          <button id="btnBusCopy" hidden>Sao chép kết quả</button>
+        </div>
+        <p class="hint">Trong lúc nghe app ngừng đọc dữ liệu (đồng hồ mờ đi), nên mọi câu hỏi nghe được đều đến từ thiết bị khác, vd HUD. "Tất cả" để xem cổng OBD có thấy dữ liệu xe tự phát hay không.</p>
+        <div id="busOut"></div>
+      </details>
+
+      <details open>
         <summary>Độ trễ theo lệnh</summary>
         <table class="lat">
           <thead><tr><th>Lệnh</th><th>Gần nhất</th><th>TB</th><th>Min</th><th>Max</th><th>Số lần</th><th>Lỗi</th><th>Timeout</th></tr></thead>

@@ -32,4 +32,5 @@
 - AC-107, AC-108 (spec 002): quãng đường và nhiên liệu so với thực tế, hiệu chỉnh khi đổ xăng.
 - AC-07: vLinker MC+ qua BLE.
 - AC-08: tự kết nối lại khi tắt/bật adapter.
-- T34: log có phản hồi không do app hỏi (`41100161`, `410578`, `41046A`…), nghi có thiết bị OBD khác trên bus.
+- T34: log có phản hồi không do app hỏi (`41100161`, `410578`, `41046A`…). Người dùng xác nhận có cắm **HUD Vietmap H1N** qua đầu chia OBD 1 ra 2 → gần như chắc là HUD hỏi ECU.
+- T37 (FR-066) nút "Nghe bus" trong Chẩn đoán: thử trên xe có cắm HUD, cả hai chế độ. Cần biết: HUD hỏi gì / bao nhiêu lần mỗi giây; cổng OBD có thấy dữ liệu xe tự phát không; clone có chịu `ATMA` không (`BUFFER FULL`?). Bấm "Sao chép kết quả" gửi lại để phân tích.

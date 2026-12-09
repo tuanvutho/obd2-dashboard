@@ -1,6 +1,7 @@
 // Kiểm thử không cần thư viện: mở tests/index.html qua static server.
 import { mafToLph, speedDensityMaf, trapezoid, odoDelta, tripDistance, per100, suggestCalib, pickFuelSource } from '../js/obd/fuel.js';
 import { TripRecorder, summarize } from '../js/obd/trip.js';
+import { parseFrameLine, describeDiag, BusStats } from '../js/obd/bus-monitor.js';
 
 const results = [];
 function test(name, fn) {
@@ -180,6 +181,46 @@ test('Hệ số hiệu chỉnh nhân vào lít', () => {
   drive(30);
   const s = summarize(rec.trip, rec.settings);
   near(s.liters, rec.trip.fuelL * 1.2, 1e-9);
+});
+
+// ---------------------------------------------------------------- bus-monitor.js (spec 001, FR-066)
+
+test('Tách dòng ID 11 bit', () => {
+  const f = parseFrameLine('7E8 03 41 05 78 55 55 55 55');
+  eq(f.id, '7E8');
+  eq(f.bytes.length, 8);
+  eq(f.bytes[3], 0x78);
+});
+test('Tách dòng ID 29 bit', () => eq(parseFrameLine('18 DA F1 10 03 41 05 78').id, '18DAF110'));
+test('Dòng lỗi không phải gói tin', () => {
+  eq(parseFrameLine('BUFFER FULL'), null);
+  eq(parseFrameLine('<DATA ERROR'), null);
+});
+test('Giải nghĩa câu hỏi 7DF 0105', () => {
+  const d = describeDiag(parseFrameLine('7DF 02 01 05 55 55 55 55 55'));
+  eq(d.key, '0105');
+  eq(d.text.startsWith('Hỏi 0105'), true, d.text);
+});
+test('Giải nghĩa trả lời 7E8 41 05 78 = 80 °C', () => {
+  const d = describeDiag(parseFrameLine('7E8 03 41 05 78 55 55 55 55'));
+  eq(d.key, '0105');
+  eq(d.text.includes('80 °C'), true, d.text);
+});
+test('Trả lời gộp 410C0D tách đủ 2 PID', () => {
+  const d = describeDiag(parseFrameLine('7E8 06 41 0C 1A F8 0D 32 55'));
+  eq(d.key, '010C0D');
+  eq(d.text.includes('1726 rpm') && d.text.includes('50 km/h'), true, d.text);
+});
+test('ID riêng của hãng không giải nghĩa chẩn đoán', () => eq(describeDiag(parseFrameLine('1A0 00 00 00 00 00 13 88 01')), null));
+test('BusStats gom theo ID + PID, đếm dòng lạ', () => {
+  const s = new BusStats();
+  ['7DF 02 01 05 55 55 55 55 55', '7DF 02 01 05 55 55 55 55 55', '7DF 02 01 0C 55 55 55 55 55', '1A0 00 01', 'BUFFER FULL'].forEach((l) => s.add(l));
+  eq(s.frames, 4);
+  eq(s.groups.size, 3);
+  eq(s.other.get('BUFFER FULL'), 1);
+  const top = s.list(2).find((g) => g.text.startsWith('Hỏi 0105'));
+  eq(top.count, 2);
+  near(top.rate, 1, 1e-9);
 });
 
 // ---------------------------------------------------------------- hiển thị

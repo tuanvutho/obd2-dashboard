@@ -405,6 +405,10 @@ table.lat { width: 100%; border-collapse: collapse; font-size: 13px; margin-top:
 table.lat th, table.lat td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 table.lat td:first-child { font-family: ui-monospace, Consolas, monospace; }
 table.lat tr.bad td { color: #ff8a9e; }
+.bus-ctl { margin-top: 8px; }
+.bus-ctl select { width: auto; }
+#busOut ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+#busOut td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); }
 .identify { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .identify ul { margin: 8px 0 0; padding-left: 18px; }
 .supported { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }

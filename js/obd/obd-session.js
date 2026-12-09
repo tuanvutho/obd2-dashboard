@@ -3,6 +3,7 @@
 import { Emitter, sleep } from '../core/events.js';
 import { Elm327, parseMode01 } from './elm327.js';
 import { PIDS, hex2, decodeSupported } from './pids.js';
+import { BusStats } from './bus-monitor.js';
 
 export const STATE_TEXT = {
   idle: 'Chưa kết nối',
@@ -623,6 +624,49 @@ export class ObdSession extends Emitter {
   sendRaw(cmd) {
     if (!this.elm) return Promise.reject(new Error('Chưa kết nối adapter'));
     return this.exclusive((elm) => elm.send(cmd, { timeout: 8000 }));
+  }
+
+  /**
+   * FR-066: nghe bus thụ động. mode 'diag' = chỉ ID 7xx, 'all' = mọi gói tin.
+   * onProgress(stats, elapsedS) được gọi tối đa ~4 lần/giây để UI cập nhật.
+   * Trả về { stats: BusStats, durationS, stoppedBy, error, setupErrors }.
+   */
+  async listenBus({ mode = 'diag', durationMs = 20000, onProgress } = {}) {
+    return this.exclusive(async (elm) => {
+      const filter = mode === 'all' ? ['ATCF000', 'ATCM000'] : ['ATCF700', 'ATCM700'];
+      const setup = ['ATH1', 'ATS1', 'ATCAF0', ...filter];
+      const restore = ['ATAR', 'ATCAF1', 'ATS0', 'ATH0'];
+      const stats = new BusStats();
+      const setupErrors = [];
+      this.addLog('info', `● Nghe bus (${mode === 'all' ? 'tất cả' : 'chẩn đoán 7xx'}) ${Math.round(durationMs / 1000)} s – không gửi gì lên bus xe`);
+      let res = null;
+      try {
+        for (const c of setup) {
+          const r = await elm.send(c, { timeout: 2000 });
+          if (!r.ok) setupErrors.push(`${c}: ${r.error}`);
+        }
+        const t0 = performance.now();
+        let lastEmit = 0;
+        res = await elm.monitor('ATMA', {
+          durationMs,
+          onLine: (line) => {
+            stats.add(line);
+            const now = performance.now();
+            if (onProgress && now - lastEmit > 250) {
+              lastEmit = now;
+              onProgress(stats, (now - t0) / 1000);
+            }
+          },
+        });
+      } finally {
+        // Luôn trả adapter về cài đặt thường để vòng đọc chạy tiếp đúng.
+        if (this.elm === elm) for (const c of restore) await elm.send(c, { timeout: 2000 });
+      }
+      const durationS = res.ms / 1000;
+      const why = { time: 'hết giờ', adapter: 'adapter tự dừng', abort: 'mất kết nối', error: 'lỗi ghi' }[res.stoppedBy] || res.stoppedBy;
+      this.addLog(res.ok ? 'info' : 'err', `● Nghe bus xong: ${stats.frames} gói / ${durationS.toFixed(1)} s, ${stats.groups.size} nhóm, dừng do ${why}${res.error ? ` (${res.error})` : ''}`);
+      return { stats, durationS, stoppedBy: res.stoppedBy, error: res.error, setupErrors };
+    });
   }
 
   async rescanSupported() {

@@ -26,6 +26,7 @@ export class Elm327 extends Emitter {
   #queue = Promise.resolve();
   #needDrain = false;
   #offs = [];
+  #mon = null; // chế độ nghe bus (FR-066): { buf, onLine, end }
 
   constructor(transport) {
     super();
@@ -48,9 +49,11 @@ export class Elm327 extends Emitter {
       clearTimeout(p.timer);
       p.resolve(null);
     }
+    this.#mon?.end('abort');
   }
 
   #onData(chunk) {
+    if (this.#mon) return this.#onMonitorData(chunk);
     this.#buf += chunk;
     const i = this.#buf.indexOf('>');
     if (i < 0) {
@@ -111,9 +114,87 @@ export class Elm327 extends Emitter {
       this.emit('rx', res);
       return res;
     };
+    return this.#enqueue(run);
+  }
+
+  #enqueue(run) {
     const p = this.#queue.then(run, run);
     this.#queue = p.catch(() => {});
     return p;
+  }
+
+  // Trong lúc nghe: chuyển từng dòng hoàn chỉnh cho onLine; gặp '>' = adapter đã dừng nghe.
+  #onMonitorData(chunk) {
+    const m = this.#mon;
+    m.buf += chunk;
+    const k = m.buf.indexOf('>');
+    const parts = (k >= 0 ? m.buf.slice(0, k) : m.buf).split(/[\r\n]+/);
+    m.buf = k >= 0 ? '' : parts.pop(); // phần cuối chưa có xuống dòng → giữ lại
+    if (m.buf.length > 4096) m.buf = '';
+    for (const p of parts) {
+      const line = p.trim();
+      if (line) m.onLine(line);
+    }
+    if (k >= 0) m.end('adapter');
+  }
+
+  /**
+   * Nghe bus thụ động (FR-066), vd cmd = 'ATMA'. Mỗi dòng nhận được gọi onLine(line).
+   * Hết durationMs thì ghi một ký tự (không phải CR – CR làm ELM327 lặp lệnh trước) để dừng.
+   * Trả về { cmd, frames, ms, stoppedBy: 'time' | 'adapter' | 'abort' | 'error', ok, error }.
+   */
+  monitor(cmd, { durationMs, onLine, stopTimeout = 1500 }) {
+    const run = async () => {
+      if (this.#needDrain) {
+        this.#needDrain = false;
+        await this.#waitPrompt(400);
+      }
+      this.#buf = '';
+      let frames = 0;
+      let end;
+      const ended = new Promise((r) => (end = r));
+      const cmdN = norm(cmd);
+      this.#mon = {
+        buf: '',
+        onLine: (l) => {
+          if (norm(l) === cmdN) return; // echo
+          frames++;
+          onLine(l);
+        },
+        end,
+      };
+      const t0 = performance.now();
+      const done = (stoppedBy, error = null) => {
+        this.#mon = null;
+        this.#buf = '';
+        return { cmd, ok: !error, error, frames, ms: performance.now() - t0, stoppedBy };
+      };
+      this.emit('tx', cmd);
+      try {
+        await this.#transport.write(cmd + '\r');
+      } catch (e) {
+        return done('error', 'WRITE FAIL: ' + (e?.message || e));
+      }
+      const race = (ms) => {
+        let timer;
+        return Promise.race([ended, new Promise((r) => (timer = setTimeout(() => r(null), ms)))]).finally(() => clearTimeout(timer));
+      };
+      const first = await race(durationMs);
+      if (first) return done(first, first === 'abort' ? 'ABORT' : null);
+      try {
+        await this.#transport.write(' ');
+      } catch {
+        return done('error', 'WRITE FAIL');
+      }
+      const second = await race(stopTimeout);
+      if (second === 'abort') return done('abort', 'ABORT');
+      if (!second) {
+        this.#needDrain = true; // '>' có thể tới muộn
+        return done('time', 'NO PROMPT');
+      }
+      return done('time');
+    };
+    return this.#enqueue(run);
   }
 }
 

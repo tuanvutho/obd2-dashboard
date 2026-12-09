@@ -53,6 +53,7 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T33 NO DATA không loại PID mà bitmask xác nhận hỗ trợ (FR-024)
 - [x] T35 Thang tốc độ mặc định 0–200, tự chuyển cấu hình cũ max 220 → 200 (FR-042) – `js/obd/pids.js`, `js/core/storage.js`
 - [x] T36 Mặt đồng hồ kim kiểu Thể thao theo bản xem trước (FR-043) – `js/ui/gauges.js`, `css/app.css`
+- [~] T37 Nghe bus trong màn hình chẩn đoán: `Elm327.monitor`, `ObdSession.listenBus`, `bus-monitor.js` + test, giả lập HUD trong demo, nút + bảng kết quả (FR-066)
 - [ ] T34 Làm rõ phản hồi "lạ" trong log (`41100161` MAF, `410578`, `41046A`… dù app không hỏi) – nghi có thiết bị OBD khác cùng hỏi trên bus
 
 ## Kiểm thử chấp nhận

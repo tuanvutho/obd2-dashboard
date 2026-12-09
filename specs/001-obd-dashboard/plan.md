@@ -65,6 +65,7 @@ Dashboard rAF ◀──────────── đọc session.values, uns
 - Thứ tự hạ cấp khi treo: hậu tố → maxPids−1 → tắt gộp → bỏ thông số.
 - Thống kê: bộ đếm + timer 1 s tính Hz; độ trễ trung bình trượt theo từng lệnh.
 - `exclusive(fn)`: tạm dừng poller để chạy nhận diện adapter / lệnh tay mà log không lẫn.
+- Nghe bus (FR-066): `Elm327.monitor(cmd, { durationMs, onLine })` là một mục trong hàng đợi lệnh như `send`. Trong lúc nghe, `#onData` chuyển từng dòng hoàn chỉnh cho `onLine` thay vì chờ `>`; gặp `>` sớm (adapter tự dừng, vd `BUFFER FULL`) thì kết thúc. Hết giờ ghi `' '` để dừng (không dùng CR vì CR lặp lệnh trước), chờ `>` tối đa 1,5 s, không có thì đặt `needDrain`. `ObdSession.listenBus()` chạy trong `exclusive`: lệnh cài đặt → `monitor('ATMA')` → lệnh trả lại (luôn chạy, kể cả khi lỗi). Gom kết quả bằng hàm thuần `BusStats` trong `js/obd/bus-monitor.js` (không DOM, có test). Chế độ nghe im lặng (`ATCSM1`) là mặc định của ELM327 nên adapter không gửi ACK lên bus.
 
 ### BleTransport (FR-001…005)
 - `requestDevice({acceptAllDevices:true, optionalServices})` – clone đặt tên tùy tiện nên không lọc theo tên.
