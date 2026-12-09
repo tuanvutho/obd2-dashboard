@@ -99,7 +99,7 @@ Xe đã thử (log 2026-12-09, CAN 11/500, clone ELM327 v2.1) hỗ trợ: `010C`
 
 ## Quyết định mặc định (người dùng yêu cầu code khi chưa trả lời Q1–Q4; mọi giá trị đổi được trong Cài đặt)
 
-- **Q1 → D1** Nhiên liệu: **xăng**. Dung tích động cơ: **1,5 L** (chỉ dùng cho speed-density; xe đã thử có MAF nên không ảnh hưởng).
+- **Q1 → D1** Nhiên liệu: **xăng**. Dung tích động cơ: **1,5 L** (chỉ dùng cho speed-density; xe đã thử có MAF nên không ảnh hưởng). Người dùng trả lời sau (2026-12-09): xe **Toyota Innova 2017, 2,0 L xăng** → người dùng tự đặt 2,0 trong Cài đặt; mặc định chung giữ 1,5 L.
 - **Q2 → D2** Giá nhiên liệu: **20.000 đ/L**.
 - **Q3 → D3** Gộp chuyến: **5 phút**.
 - **Q4 → D4** Bảng tổng kết **tự hiện** khi chuyến kết thúc (có thể tắt: FR-130 thêm "Tự hiện tổng kết").
