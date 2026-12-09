@@ -92,10 +92,14 @@ export class Diagnostics {
 
     this.$('btnSimDrop').hidden = s.transport?.kind !== 'demo';
 
-    const rows = [...st.latency.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 30);
+    const rows = [...st.latency.entries()].sort((a, b) => b[1].n + b[1].to - (a[1].n + a[1].to)).slice(0, 30);
+    const ms = (v, n) => (n ? v.toFixed(0) : '–');
     this.$('latBody').innerHTML = rows
-      .map(([cmd, l]) => `<tr><td>${esc(cmd)}</td><td>${l.last.toFixed(0)}</td><td>${l.avg.toFixed(0)}</td><td>${l.min.toFixed(0)}</td><td>${l.max.toFixed(0)}</td><td>${l.n}</td><td>${l.err}</td></tr>`)
-      .join('') || '<tr><td colspan="7">Chưa có dữ liệu</td></tr>';
+      .map(
+        ([cmd, l]) =>
+          `<tr class="${l.to ? 'bad' : ''}"><td>${esc(cmd)}</td><td>${ms(l.last, l.n)}</td><td>${ms(l.avg, l.n)}</td><td>${ms(l.min, l.n)}</td><td>${ms(l.max, l.n)}</td><td>${l.n}</td><td>${l.err}</td><td>${l.to}</td></tr>`,
+      )
+      .join('') || '<tr><td colspan="8">Chưa có dữ liệu</td></tr>';
 
     this.#renderLog();
   }

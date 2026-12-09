@@ -28,7 +28,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-001** Kết nối adapter qua Web Bluetooth (BLE). `optionalServices` phải gồm: `0xFFF0` (notify FFF1 / write FFF2), `0xFFE0` (FFE1), `0x18F0` (2AF0 / 2AF1), `e7810a71-73ae-499d-8c15-faa9aef0c3f2` (Vgate/vLinker) và các UUID tùy chỉnh người dùng nhập.
 - **FR-002** Tự dò characteristic có notify (hoặc indicate) và có write (hoặc write-without-response). Ưu tiên cặp đã biết của từng service.
 - **FR-003** Dữ liệu dài hơn kích thước gói (mặc định 20 byte) được ghi thành nhiều phần.
-- **FR-004** Khi mất kết nối ngoài ý muốn: tự thử kết nối lại (lùi dần 1 → 2 → 4 → 8 → 10 s), rồi khởi tạo lại ELM327. Đếm số lần rớt.
+- **FR-004** Khi mất kết nối ngoài ý muốn: tự thử kết nối lại (lùi dần 1 → 2 → 4 → 8 → 10 s), rồi khởi tạo lại ELM327. Đếm số lần rớt. Trước mỗi lần thử BLE, chủ động ngắt GATT cũ (Android có thể giữ trạng thái kết nối "treo").
 - **FR-005** Khi mở lại trang: nếu trình duyệt có `navigator.bluetooth.getDevices()` thì tự kết nối lại thiết bị dùng lần trước, không cần chọn lại.
 - **FR-006** Transport tách khỏi lớp OBD và UI (BLE / Web Serial / WiFi sau này / demo).
 - **FR-007** (thử nghiệm) Web Serial cho Bluetooth thường (SPP) / USB, chỉ hiện khi trình duyệt hỗ trợ.
@@ -66,6 +66,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-026** Thêm hậu tố số phản hồi (vd `010C1`) khi chắc chắn phản hồi vừa 1 frame CAN (≤ 7 byte); tự tắt nếu adapter trả `?`.
 - **FR-027** Tách được phản hồi nhiều frame CAN dạng `00E` / `0: …` / `1: …`.
 - **FR-028** 10 lệnh lỗi liên tiếp → dò lại kết nối ECU (vd tắt máy rồi nổ lại).
+- **FR-029** Tự hạ cấp khi **timeout** (clone "khai" hỗ trợ nhưng treo): lệnh có hậu tố số phản hồi timeout 2 lần → tắt hậu tố; lệnh gộp PID timeout 2 lần → tắt gộp; một thông số đọc riêng timeout 3 lần liên tiếp → coi như không hỗ trợ. Mỗi lần hạ cấp ghi lý do vào log.
 
 ### Dashboard (US1, US2)
 
@@ -90,7 +91,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 ### Chẩn đoán (US4)
 
 - **FR-060** Log lệnh / phản hồi thô (có thời gian, độ trễ), tạm dừng, lọc chỉ lỗi, sao chép, xoá.
-- **FR-061** Số liệu: tần số vòng đọc (Hz), giá trị/giây, lệnh/giây, độ trễ trung bình & gần nhất, bảng độ trễ theo từng lệnh (gần nhất / TB / min / max / số lần / lỗi).
+- **FR-061** Số liệu: tần số vòng đọc (Hz), giá trị/giây, lệnh/giây, độ trễ trung bình & gần nhất, bảng độ trễ theo từng lệnh (gần nhất / TB / min / max / số lần / lỗi); lỗi gồm cả timeout để biết lệnh nào bị treo.
 - **FR-062** Đếm số lần rớt kết nối và số lần kết nối lại thành công, timeout, NO DATA, lỗi.
 - **FR-063** Nút "Nhận diện adapter": gửi `ATI`, `AT@1`, `STI`, `STDI`, `ATDP`, `ATRV`, `ATIB 15` (sau đó `ATIB 10` để trả về mặc định), hiện phản hồi thô và nhận xét tham khảo (có chip STN không; v1.5/v2.1 hay bị clone khai; ATIB 15 được nhận → hành vi v2.2+, bị từ chối → thường là clone v1.4/v1.5).
 - **FR-064** Gửi lệnh thô bằng tay; đọc lại danh sách PID hỗ trợ; nút giả lập rớt kết nối (chỉ ở demo).

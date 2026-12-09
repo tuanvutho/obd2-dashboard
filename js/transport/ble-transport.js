@@ -125,6 +125,15 @@ export class BleTransport extends Transport {
 
   async reconnect() {
     if (!this.device) throw new Error('Không có thiết bị để kết nối lại');
+    // Android có thể giữ GATT ở trạng thái "nửa kết nối" sau khi rớt → ngắt hẳn trước khi thử lại.
+    try {
+      this.device.gatt.disconnect();
+    } catch {
+      /* đã ngắt */
+    }
+    this.#notifyChar = null;
+    this.#writeChar = null;
+    await sleep(500);
     // Thiết bị lấy từ getDevices() thường cần "thấy" quảng bá trước khi gatt.connect() thành công.
     await this.waitAdvertisement(6000);
     return this.connect();

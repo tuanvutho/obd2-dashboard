@@ -34,6 +34,15 @@ Ký hiệu: `[x]` xong · `[ ]` chưa · `[~]` xong code, chưa kiểm trên thi
 - [x] T22 PWA manifest, icon, service worker (FR-071)
 - [x] T23 README: chạy local, deploy GitHub Pages, mở trên Android / Bluefy (FR-070)
 
+## Sửa sau lần thử xe đầu tiên (2026-12-09, ELM327 clone v2.1, CAN 11/500)
+
+Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng có 1 timeout (60 vòng / 60 timeout / 302 s), độ trễ TB 265 ms; sau đó rớt BLE và kết nối lại thất bại ≥ 4 lần.
+
+- [x] T24 Bảng độ trễ ghi cả timeout theo từng lệnh (FR-061)
+- [x] T25 Hạ cấp khi timeout: hậu tố → gộp PID → bỏ thông số (FR-029)
+- [~] T26 Ngắt GATT cũ trước khi kết nối lại (FR-004)
+- [ ] T27 Thử lại trên xe, xác nhận lệnh nào gây timeout qua log và cập nhật spec
+
 ## Kiểm thử chấp nhận
 
 - [x] AC-01, AC-02, AC-03, AC-04, AC-05 – đã chạy trong trình duyệt (demo) ngày 2026-12-09

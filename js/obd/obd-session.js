@@ -72,6 +72,8 @@ export class ObdSession extends Emitter {
   #lastRead = new Map();
   #noDataCount = new Map();
   #multiFail = 0;
+  #suffixTimeouts = 0;
+  #timeoutCount = new Map();
   #consecFail = 0;
   #rateTimer = null;
   #rateSnap = { cycles: 0, pidReads: 0, cmds: 0, t: 0 };
@@ -201,6 +203,8 @@ export class ObdSession extends Emitter {
     this.#lastRead.clear();
     this.#noDataCount.clear();
     this.#multiFail = 0;
+    this.#suffixTimeouts = 0;
+    this.#timeoutCount.clear();
     this.#consecFail = 0;
     try {
       const ok = await this.#initAdapter(token);
@@ -411,6 +415,7 @@ export class ObdSession extends Emitter {
         }
       } else if (r.error === 'TIMEOUT') {
         this.stats.timeouts++;
+        this.#onTimeout(g, useCount);
       } else {
         this.stats.errors++;
       }
@@ -429,6 +434,8 @@ export class ObdSession extends Emitter {
     }
     if (got) {
       this.#consecFail = 0;
+      if (useCount) this.#suffixTimeouts = 0;
+      for (const d of g) this.#timeoutCount.delete(d.key);
       if (g.length > 1) this.#multiFail = 0;
     } else {
       this.#consecFail++;
@@ -439,6 +446,35 @@ export class ObdSession extends Emitter {
     }
   }
 
+  // FR-029: clone "khai" hỗ trợ nhưng treo → hạ cấp dần: hậu tố → gộp PID → bỏ thông số.
+  #onTimeout(g, useCount) {
+    if (useCount) {
+      if (++this.#suffixTimeouts >= 2) {
+        this.info.respCount = false;
+        this.addLog('info', 'Lệnh có hậu tố số phản hồi bị timeout 2 lần → tắt hậu tố');
+      }
+      return;
+    }
+    if (g.length > 1) {
+      if (++this.#multiFail >= 2) {
+        this.info.multiPid = false;
+        this.addLog('info', 'Lệnh gộp PID bị timeout 2 lần → chuyển sang đọc từng PID');
+      }
+      return;
+    }
+    this.#countSingleTimeout(g[0]);
+  }
+
+  #countSingleTimeout(d) {
+    const n = (this.#timeoutCount.get(d.key) || 0) + 1;
+    this.#timeoutCount.set(d.key, n);
+    if (n >= 3) {
+      this.unsupported.add(d.key);
+      this.addLog('info', `${d.short}: timeout 3 lần liên tiếp → tạm coi như không hỗ trợ (Đọc lại PID hỗ trợ để thử lại)`);
+      this.emit('support');
+    }
+  }
+
   async #readAt(d) {
     const r = await this.elm.send(d.cmd, { timeout: 2000 });
     if (!r.ok) {
@@ -446,10 +482,14 @@ export class ObdSession extends Emitter {
         this.unsupported.add(d.key);
         this.emit('support');
       }
-      if (r.error === 'TIMEOUT') this.stats.timeouts++;
-      else this.stats.errors++;
+      if (r.error === 'TIMEOUT') {
+        this.stats.timeouts++;
+        this.#countSingleTimeout(d);
+      } else this.stats.errors++;
+      this.#consecFail++;
       return;
     }
+    this.#timeoutCount.delete(d.key);
     const v = d.parse(r.lines.join(' '));
     if (v != null) this.#setValue(d.key, v);
   }
@@ -464,12 +504,13 @@ export class ObdSession extends Emitter {
 
   #onRx(res) {
     const st = this.stats;
-    if (res.ms > 0 && res.error !== 'TIMEOUT') {
+    let l = st.latency.get(res.cmd);
+    if (!l) st.latency.set(res.cmd, (l = { last: 0, avg: 0, min: Infinity, max: 0, n: 0, err: 0, to: 0 }));
+    if (res.error === 'TIMEOUT') {
+      l.to++; // ghi lại để biết lệnh nào bị treo (FR-061)
+    } else if (res.ms > 0) {
       st.lastLatency = res.ms;
       st.avgLatency = st.avgLatency ? st.avgLatency * 0.9 + res.ms * 0.1 : res.ms;
-      const key = res.cmd;
-      let l = st.latency.get(key);
-      if (!l) st.latency.set(key, (l = { last: 0, avg: 0, min: Infinity, max: 0, n: 0, err: 0 }));
       l.last = res.ms;
       l.avg = l.n ? l.avg * 0.85 + res.ms * 0.15 : res.ms;
       l.min = Math.min(l.min, res.ms);
