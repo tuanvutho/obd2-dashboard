@@ -56,7 +56,7 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 ## Kiểm thử chấp nhận
 
 - [x] AC-01, AC-02, AC-03, AC-04, AC-05 – đã chạy trong trình duyệt (demo) ngày 2026-12-09
-- [ ] AC-06 ELM327 clone BLE trên xe thật
+- [x] AC-06 ELM327 clone BLE trên xe thật – 2026-12-09, clone "ELM327 v2.1" (OBDII, FFF0), CAN 11/500: tốc độ và vòng tua khớp đồng hồ xe khi chạy thử; người dùng đánh giá phản hồi tốt hơn vài app đã cài
 - [ ] AC-07 vLinker MC+ (BLE)
 - [ ] AC-08 Tự kết nối lại khi tắt/bật adapter thật
 - [ ] AC-09 Bluefy trên iPad
