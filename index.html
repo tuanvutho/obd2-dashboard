@@ -22,6 +22,7 @@
     </button>
     <nav id="pageTabs" class="tabs"></nav>
     <div class="actions">
+      <button id="btnTrips" title="Chuyến đi">🛣</button>
       <button id="btnEdit" title="Sửa dashboard">✎</button>
       <button id="btnDiag" title="Chẩn đoán">⚕</button>
       <button id="btnSettings" title="Cài đặt">⚙</button>
@@ -59,6 +60,7 @@
         <button id="btnRescan">Đọc lại PID hỗ trợ</button>
         <button id="btnForgetCaps" title="Xoá số PID/lệnh và hậu tố đã học cho adapter này">Quên điều đã học</button>
         <button id="btnSimDrop" hidden>Giả lập rớt kết nối</button>
+        <button id="btnSimEngine" hidden>Giả lập tắt máy</button>
       </div>
       <div id="identifyOut" class="identify" hidden></div>
 
@@ -91,6 +93,59 @@
       <div id="logView" class="log"></div>
     </div>
   </section>
+
+  <!-- Màn hình chuyến đi (spec 002) -->
+  <section id="trips" hidden>
+    <header class="diag-head">
+      <h2>Chuyến đi</h2>
+      <span class="spacer"></span>
+      <button id="btnTripsClose" class="primary">Đóng</button>
+    </header>
+    <div class="diag-body">
+      <div id="tripCurrent"></div>
+      <div class="diag-row">
+        <button id="btnTripEnd">Kết thúc chuyến</button>
+        <button id="btnTripNew">Bắt đầu chuyến mới</button>
+        <button id="btnFuelup">⛽ Ghi lần đổ xăng</button>
+        <span class="spacer"></span>
+        <button id="btnTripCsv">Xuất CSV</button>
+      </div>
+      <div class="cards" id="tripTotals"></div>
+      <details open>
+        <summary>Lịch sử chuyến</summary>
+        <div class="trip-list" id="tripList"></div>
+      </details>
+      <details>
+        <summary>Lần đổ xăng</summary>
+        <div class="trip-list" id="fuelupList"></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- Bảng tổng kết chuyến -->
+  <dialog id="tripSumDlg">
+    <form method="dialog" class="dlg">
+      <h3>Tổng kết chuyến</h3>
+      <div id="tripSumBody"></div>
+      <div class="dlg-actions"><span class="spacer"></span><button value="ok" class="primary">Đóng</button></div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại đổ xăng (FR-113) -->
+  <dialog id="fuelupDlg">
+    <form method="dialog" class="dlg" id="fuelupForm">
+      <h3>Ghi lần đổ xăng</h3>
+      <label>Số lít đã đổ <input type="number" name="liters" min="0.1" step="0.01" required></label>
+      <label>Giá (đ/L) <input type="number" name="price" min="0" step="10"></label>
+      <label class="chk"><input type="checkbox" name="full" checked> Đổ đầy bình (dùng để hiệu chỉnh)</label>
+      <p class="hint" id="fuelupHint"></p>
+      <div class="dlg-actions">
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Huỷ</button>
+        <button value="save" class="primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Hộp thoại kết nối -->
   <dialog id="connectDlg">
@@ -159,6 +214,33 @@
         <label class="chk"><input type="checkbox" name="multiPid"> Gộp nhiều PID / lệnh (chỉ xe CAN)</label>
         <label class="chk"><input type="checkbox" name="respCount"> Thêm hậu tố số phản hồi (vd 010C1)</label>
         <label class="chk"><input type="checkbox" name="autoReconnect"> Tự kết nối lại khi rớt</label>
+      </fieldset>
+      <fieldset>
+        <legend>Chuyến đi &amp; nhiên liệu</legend>
+        <label class="chk"><input type="checkbox" name="tripEnabled"> Ghi chuyến (luôn đọc vòng tua, tốc độ, nhiên liệu dù đang xem trang nào)</label>
+        <label class="chk"><input type="checkbox" name="tripAutoSummary"> Tự hiện bảng tổng kết khi tắt máy</label>
+        <div class="two">
+          <label>Nhiên liệu
+            <select name="fuelType"><option value="petrol">Xăng</option><option value="diesel">Dầu</option></select>
+          </label>
+          <label>Nguồn tính nhiên liệu
+            <select name="fuelSource">
+              <option value="auto">Tự động</option>
+              <option value="fuelrate">015E (ECU báo)</option>
+              <option value="maf">MAF</option>
+              <option value="sd">MAP + nhiệt độ khí nạp</option>
+            </select>
+          </label>
+        </div>
+        <div class="two">
+          <label>Giá nhiên liệu (đ/L) <input type="number" name="fuelPrice" min="0" step="10"></label>
+          <label>Hệ số hiệu chỉnh <input type="number" name="fuelCalib" min="0.5" max="2" step="0.01"></label>
+        </div>
+        <div class="two">
+          <label>Dung tích động cơ (L) <input type="number" name="engineL" min="0.6" max="8" step="0.1"></label>
+          <label>Gộp chuyến nếu nổ lại trong (phút) <input type="number" name="tripMergeMin" min="0" max="120" step="1"></label>
+        </div>
+        <p class="hint">Dung tích chỉ dùng khi xe không có cảm biến MAF. Hệ số hiệu chỉnh được đề xuất tự động khi bạn ghi lần đổ đầy bình.</p>
       </fieldset>
       <fieldset>
         <legend>Bluetooth LE</legend>

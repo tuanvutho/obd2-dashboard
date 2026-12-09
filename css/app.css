@@ -363,7 +363,7 @@ button.big { padding: 14px; text-align: left; }
 
 /* ---------------------------------------------------------------- chẩn đoán */
 
-#diag {
+#diag, #trips {
   position: fixed;
   inset: 0;
   z-index: 30;
@@ -452,3 +452,25 @@ table.lat tr.bad td { color: #ff8a9e; }
   .status { max-width: 34vw; font-size: 13px; }
   .actions button { width: 34px; }
 }
+
+/* ---------------------------------------------------------------- chuyến đi (spec 002) */
+
+.trip-list { display: flex; flex-direction: column; gap: 6px; }
+.trip-item {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.trip-item b, .trip-item span { grid-column: 1; }
+.trip-item b { font-size: 15px; }
+.trip-item span { color: var(--muted); font-size: 12px; }
+.trip-item button { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-variant-numeric: tabular-nums; }
+.sum-grid div { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; }
+.sum-grid small { color: var(--muted); font-size: 12px; }
+.sum-grid b { font-size: 18px; }

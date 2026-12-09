@@ -65,6 +65,18 @@ export const PIDS = {
     min: 10, max: 16, warnLow: 11.8, warnHigh: 15.2, decimals: 2, color: '#f07178',
     f: (a, b) => (a * 256 + b) / 1000,
   },
+  fuelrate: {
+    kind: 'obd', pid: 0x5e, bytes: 2,
+    name: 'Lưu lượng nhiên liệu ECU (015E)', short: 'Nhiên liệu ECU', unit: 'L/h',
+    min: 0, max: 30, decimals: 1, color: '#ffcb6b',
+    f: (a, b) => (a * 256 + b) / 20,
+  },
+  odo: {
+    kind: 'obd', pid: 0x31, bytes: 2,
+    name: 'Quãng đường từ khi xoá lỗi (0131)', short: 'Km 0131', unit: 'km',
+    min: 0, max: 65535, decimals: 0, color: '#89ddff',
+    f: (a, b) => a * 256 + b,
+  },
   vbat: {
     kind: 'at', cmd: 'ATRV',
     name: 'Điện áp ắc quy (ATRV)', short: 'Ắc quy', unit: 'V',
@@ -74,6 +86,16 @@ export const PIDS = {
       return m ? parseFloat(m[1]) : null;
     },
   },
+
+  // kind 'calc': số liệu tính toán của trip computer (spec 002, FR-120) – không gửi lệnh nào tới xe.
+  trip_dist: { kind: 'calc', name: 'Quãng đường chuyến', short: 'Chuyến', unit: 'km', min: 0, max: 500, decimals: 1, color: '#7cf29a' },
+  trip_fuel: { kind: 'calc', name: 'Nhiên liệu chuyến', short: 'Đã dùng', unit: 'L', min: 0, max: 50, decimals: 2, color: '#ffcb6b' },
+  trip_avg: { kind: 'calc', name: 'Tiêu hao TB chuyến', short: 'TB chuyến', unit: 'L/100km', min: 0, max: 20, warnHigh: 12, decimals: 1, color: '#ffb347' },
+  inst_cons: { kind: 'calc', name: 'Tiêu hao tức thời', short: 'Tức thời', unit: 'L/100km', min: 0, max: 30, decimals: 1, color: '#f78c6c' },
+  fuel_lph: { kind: 'calc', name: 'Lưu lượng nhiên liệu', short: 'L/h', unit: 'L/h', min: 0, max: 20, decimals: 1, color: '#ffcb6b' },
+  trip_time: { kind: 'calc', name: 'Thời gian chuyến', short: 'Thời gian', unit: 'phút', min: 0, max: 300, decimals: 0, color: '#82aaff' },
+  trip_avgspeed: { kind: 'calc', name: 'Tốc độ TB chuyến', short: 'Tốc độ TB', unit: 'km/h', min: 0, max: 150, decimals: 0, color: '#7cf29a' },
+  trip_cost: { kind: 'calc', name: 'Chi phí chuyến', short: 'Chi phí', unit: 'nghìn đ', min: 0, max: 500, decimals: 0, color: '#c792ea' },
 };
 
 // Gán key vào từng định nghĩa cho tiện.

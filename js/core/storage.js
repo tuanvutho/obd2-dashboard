@@ -37,6 +37,15 @@ export const DEFAULT_SETTINGS = {
   autoHideBar: true,        // tự ẩn thanh trên khi đang chạy
   lastDevice: null,         // { id, name } thiết bị BLE dùng lần trước
   adapterCaps: {},          // điều đã học theo adapter: { "<tên>|<ATI>": { maxPids, respCount } }
+  // Trip computer (spec 002, FR-130; mặc định D1–D4)
+  tripEnabled: true,        // ghi chuyến + đọc nền rpm/tốc độ/nguồn nhiên liệu
+  fuelType: 'petrol',       // petrol | diesel
+  engineL: 1.5,             // dung tích động cơ (L) cho speed-density
+  fuelSource: 'auto',       // auto | fuelrate | maf | sd
+  fuelCalib: 1,             // hệ số hiệu chỉnh nhiên liệu
+  fuelPrice: 20000,         // đ/L
+  tripMergeMin: 5,          // nổ lại trong N phút → cùng chuyến
+  tripAutoSummary: true,    // tự hiện bảng tổng kết khi chuyến kết thúc
 };
 
 let counter = Date.now() % 1e6;
@@ -85,6 +94,19 @@ export function defaultConfig() {
           makeWidget('fuel', 'bar', 'w'),
           makeWidget('ecuv', 'number', 's'),
           makeWidget('coolant', 'number', 's'),
+        ],
+      },
+      {
+        id: uid(),
+        name: 'Chuyến',
+        widgets: [
+          makeWidget('trip_dist', 'number', 'w'),
+          makeWidget('trip_fuel', 'number', 'w'),
+          makeWidget('inst_cons', 'bar', 'w'),
+          makeWidget('trip_avg', 'number', 's'),
+          makeWidget('trip_time', 'number', 's'),
+          makeWidget('trip_avgspeed', 'number', 's'),
+          makeWidget('trip_cost', 'number', 's'),
         ],
       },
     ],

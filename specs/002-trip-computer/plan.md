@@ -26,7 +26,8 @@ ObdSession ──'sample'({key, v, t})──▶ TripRecorder ──'tick'(số l
                                           └ mỗi 10 s ──▶ trip-store.saveActive (FR-105)
 ```
 
-- `ObdSession.#setValue` phát thêm sự kiện `sample`. TripRecorder ghi giá trị tính được ngược vào `session.values` với key `trip_*` → dashboard không cần biết gì mới (widget đọc `values` như PID thường; `kind: 'calc'` không bao giờ được poller gửi lệnh).
+- `ObdSession.#setValue` phát thêm sự kiện `sample`. TripRecorder phát `publish` mỗi giây; `main.js` ghi vào `dashboard.calcValues` (Map riêng, **không** dùng `session.values` vì map đó bị xoá khi ngắt kết nối – số liệu chuyến phải còn sau khi tắt máy). Dashboard đọc `values.get(key) ?? calcValues.get(key)`; `kind: 'calc'` không bao giờ được poller gửi lệnh.
+- Sự kiện TripRecorder: `start`, `resume`, `ended` (→ bảng tổng kết), `closed` (→ lưu lịch sử; bỏ chuyến < 100 m và < 2 phút), `needOdo` (→ `session.requestOnce('odo')`), `publish`.
 - Thời gian dùng `Date.now()` (cần sống qua lần tải lại trang), không dùng `performance.now()`.
 
 ## TripRecorder – máy trạng thái

@@ -63,6 +63,6 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 
 ## Việc tiếp theo (ứng viên cho spec mới)
 
-- [~] 002 – Trip computer: quãng đường, nhiên liệu, lịch sử chuyến → `specs/002-trip-computer/` (bản nháp)
+- [~] 002 – Trip computer: quãng đường, nhiên liệu, lịch sử chuyến → `specs/002-trip-computer/` (xong code + demo, chờ thử xe thật)
 - [ ] 003 – Đọc / xoá mã lỗi (Mode 03/04) – cần mục rủi ro theo constitution 4.1
 - [ ] 004 – Ghi log chi tiết + đồ thị theo thời gian

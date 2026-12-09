@@ -59,6 +59,7 @@ export class ObdSession extends Emitter {
   values = new Map(); // key → { v, t }
   unsupported = new Set(); // key các thông số xe không hỗ trợ
   active = new Set(); // key các thông số đang hiển thị
+  background = new Set(); // key luôn đọc dù không hiển thị (trip computer, FR-106)
   info = freshInfo();
   stats = freshStats();
   log = [];
@@ -80,6 +81,7 @@ export class ObdSession extends Emitter {
   #caps = { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
   #capsKey = '';
   #rateTimer = null;
+  #once = new Set();
   #rateSnap = { cycles: 0, pidReads: 0, cmds: 0, t: 0 };
 
   constructor(settings) {
@@ -93,6 +95,16 @@ export class ObdSession extends Emitter {
 
   setActive(keys) {
     this.active = new Set(keys);
+  }
+
+  /** FR-106: thông số đọc nền (ngoại lệ có chủ đích của FR-022). */
+  setBackground(keys) {
+    this.background = new Set(keys);
+  }
+
+  /** Đọc một thông số đúng một lần ở vòng kế tiếp (vd 0131 mỗi 60 s). */
+  requestOnce(key) {
+    if (PIDS[key] && PIDS[key].kind !== 'calc') this.#once.add(key);
   }
 
   addLog(dir, text, ms) {
@@ -393,6 +405,7 @@ export class ObdSession extends Emitter {
   // ---------------------------------------------------------------- vòng đọc
 
   #isReadable(d) {
+    if (d.kind === 'calc') return false;
     if (this.unsupported.has(d.key)) return false;
     return true;
   }
@@ -412,14 +425,19 @@ export class ObdSession extends Emitter {
       }
 
       const now = performance.now();
-      const defs = [...this.active].map((k) => PIDS[k]).filter((d) => d && this.#isReadable(d));
+      const keys = new Set([...this.active, ...this.background]);
+      const defs = [...keys].map((k) => PIDS[k]).filter((d) => d && this.#isReadable(d));
       const fast = defs.filter((d) => d.fast);
       const slowMs = Math.max(100, +this.settings.slowIntervalMs || 1000);
       const age = (d) => now - (this.#lastRead.get(d.key) ?? -1e9);
-      let slow = defs.filter((d) => !d.fast && age(d) >= slowMs).sort((a, b) => age(b) - age(a));
+      // Plan 002: PID nền (nguồn nhiên liệu) đọc tối thiểu 2 Hz để tích phân đủ mịn.
+      const due = (d) => age(d) >= (this.background.has(d.key) ? Math.min(slowMs, 500) : slowMs);
+      let slow = defs.filter((d) => !d.fast && due(d)).sort((a, b) => age(b) - age(a));
       const per = this.info.multiPid ? this.info.maxPids : 1;
       slow = slow.slice(0, this.info.multiPid ? per * 2 : fast.length ? 2 : 4);
-      const batch = [...fast, ...slow];
+      const once = [...this.#once].map((k) => PIDS[k]).filter((d) => d && this.#isReadable(d) && !keys.has(d.key));
+      this.#once.clear();
+      const batch = [...fast, ...slow, ...once];
       if (!batch.length) {
         await sleep(defs.length ? 30 : 200);
         continue;
@@ -548,6 +566,7 @@ export class ObdSession extends Emitter {
     if (v == null || !isFinite(v)) return;
     this.values.set(key, { v, t: performance.now() });
     this.stats.pidReads++;
+    this.emit('sample', key, v, Date.now()); // spec 002: trip computer
   }
 
   // ---------------------------------------------------------------- thống kê

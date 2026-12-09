@@ -24,6 +24,7 @@ export class Dashboard extends Emitter {
   constructor({ root, grid, tabs, dots, session, config }) {
     super();
     Object.assign(this, { root, grid, tabs, dots, session, config });
+    this.calcValues = new Map(); // số liệu trip computer (kind 'calc', spec 002) – sống cả khi mất kết nối
     new ResizeObserver(() => this.layout()).observe(root);
     window.addEventListener('orientationchange', () => setTimeout(() => this.layout(true), 250));
     this.#bindGestures();
@@ -207,7 +208,7 @@ export class Dashboard extends Emitter {
 
     for (const wd of this.widgets) {
       const w = wd.w;
-      const rec = values.get(w.pid);
+      const rec = values.get(w.pid) ?? this.calcValues.get(w.pid);
       wd.setNA(unsupported.has(w.pid));
       if (!rec) {
         if (wd.shown !== null) {

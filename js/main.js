@@ -8,6 +8,10 @@ import { Dashboard } from './ui/dashboard.js';
 import { WidgetEditor } from './ui/editor.js';
 import { Diagnostics } from './ui/diagnostics.js';
 import { PIDS } from './obd/pids.js';
+import { TripRecorder, summarize } from './obd/trip.js';
+import { pickFuelSource, SOURCE_KEYS } from './obd/fuel.js';
+import { saveTrip, loadActive, saveActive, loadTrips, loadFuelups, replaceTrips, replaceFuelups } from './core/trip-store.js';
+import { TripsView } from './ui/trips.js';
 
 const $ = (id) => document.getElementById(id);
 const body = document.body;
@@ -72,6 +76,72 @@ function applyEditorResult(r) {
   dashboard.changed();
 }
 
+// ------------------------------------------------------------------ trip computer (spec 002)
+
+const recorder = new TripRecorder(settings);
+const tripsView = new TripsView({ recorder, settings, toast, persist });
+
+const isSupported = (key) => {
+  const d = PIDS[key];
+  if (!d || session.unsupported.has(key)) return false;
+  return !!session.info.supported?.has(d.pid);
+};
+
+// FR-106, FR-111: chọn nguồn nhiên liệu và bộ PID đọc nền mỗi khi biết thêm về xe / đổi cài đặt.
+function applyTripSettings() {
+  const src = session.info.supported ? pickFuelSource(settings.fuelSource, isSupported) : recorder.source;
+  recorder.setSource(src);
+  session.setBackground(settings.tripEnabled ? ['rpm', 'speed', ...(src ? SOURCE_KEYS[src] : [])] : []);
+}
+session.on('support', applyTripSettings);
+session.on('state', (st) => st === 'ready' && applyTripSettings());
+
+session.on('sample', (key, v, t) => {
+  if (settings.tripEnabled) recorder.onSample(key, v, t);
+});
+recorder.on('needOdo', () => {
+  if (isSupported('odo')) session.requestOnce('odo');
+});
+recorder.on('publish', (vals) => {
+  const t = performance.now();
+  for (const [k, v] of Object.entries(vals)) {
+    if (v == null) dashboard.calcValues.delete(k);
+    else dashboard.calcValues.set(k, { v, t });
+  }
+});
+recorder.on('ended', (s) => {
+  saveActive(recorder.snapshot());
+  if (settings.tripAutoSummary && s.durationS >= 60) tripsView.showSummary(s); // D4
+  if (tripsView.isOpen) tripsView.render();
+});
+recorder.on('closed', (tr) => {
+  // Nổ máy rồi tắt ngay (< 100 m và < 2 phút) thì không lưu vào lịch sử.
+  const s = summarize(tr, settings);
+  if (s.km >= 0.1 || s.durationS >= 120) saveTrip(s);
+  saveActive(recorder.snapshot());
+  if (tripsView.isOpen) tripsView.render();
+});
+
+// FR-105: khôi phục chuyến dở dang sau khi tải lại trang; lưu tạm mỗi 10 s và khi trang bị ẩn.
+recorder.restore(loadActive());
+setInterval(() => recorder.tick(), 1000);
+setInterval(() => recorder.trip && saveActive(recorder.snapshot()), 10000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveActive(recorder.snapshot()));
+window.addEventListener('pagehide', () => saveActive(recorder.snapshot()));
+
+$('btnTrips').addEventListener('click', () => {
+  tripsView.open();
+  showBar();
+});
+
+$('btnSimEngine').addEventListener('click', () => {
+  const t = session.transport;
+  if (t?.kind !== 'demo') return;
+  t.setEngine(!t.engineOn);
+  $('btnSimEngine').textContent = t.engineOn ? 'Giả lập tắt máy' : 'Giả lập nổ máy';
+  toast(t.engineOn ? 'Xe ảo: đã nổ máy' : 'Xe ảo: đã tắt máy – chuyến kết thúc sau 30 s');
+});
+
 // ------------------------------------------------------------------ chế độ sửa
 
 function setEditing(flag) {
@@ -118,7 +188,7 @@ $('btnDelPage').addEventListener('click', () => {
 let barTimer;
 const anyDialogOpen = () => !!document.querySelector('dialog[open]');
 const canAutoHide = () =>
-  settings.autoHideBar && !dashboard.editing && session.state === 'ready' && $('diag').hidden && !anyDialogOpen();
+  settings.autoHideBar && !dashboard.editing && session.state === 'ready' && $('diag').hidden && $('trips').hidden && !anyDialogOpen();
 
 function showBar() {
   body.classList.remove('bar-hidden');
@@ -253,9 +323,9 @@ $('btnDiagClose').addEventListener('click', () => {
 
 const settingsDlg = $('settingsDlg');
 const sForm = $('settingsForm');
-const BOOL_KEYS = ['mirror', 'wakeLock', 'autoHideBar', 'multiPid', 'respCount', 'autoReconnect'];
-const NUM_KEYS = ['smoothingMs', 'slowIntervalMs', 'chunkSize'];
-const STR_KEYS = ['customUuids', 'writeMode'];
+const BOOL_KEYS = ['mirror', 'wakeLock', 'autoHideBar', 'multiPid', 'respCount', 'autoReconnect', 'tripEnabled', 'tripAutoSummary'];
+const NUM_KEYS = ['smoothingMs', 'slowIntervalMs', 'chunkSize', 'fuelPrice', 'fuelCalib', 'engineL', 'tripMergeMin'];
+const STR_KEYS = ['customUuids', 'writeMode', 'fuelType', 'fuelSource'];
 
 $('btnSettings').addEventListener('click', () => {
   for (const k of BOOL_KEYS) sForm.elements[k].checked = !!settings[k];
@@ -276,12 +346,14 @@ settingsDlg.addEventListener('close', () => {
   if (bad.length) toast(`UUID không hợp lệ: ${bad.join(', ')}`, 5000);
   // Nếu tắt gộp PID / hậu tố trong lúc đang chạy thì áp dụng ngay.
   session.refreshCaps();
+  applyTripSettings();
   applyDisplaySettings();
   persist();
 });
 
 $('btnExport').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+  const data = { ...config, trips: loadTrips(), fuelups: loadFuelups() }; // plan 002: kèm lịch sử chuyến
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `obd2-dashboard-${new Date().toISOString().slice(0, 10)}.json`;
@@ -294,7 +366,13 @@ $('importFile').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    replaceConfig(sanitizeConfig(JSON.parse(await file.text())));
+    const raw = JSON.parse(await file.text());
+    replaceConfig(sanitizeConfig(raw));
+    const withTrips = Array.isArray(raw.trips) && raw.trips.length;
+    if (withTrips && confirm(`File có ${raw.trips.length} chuyến đi. Thay lịch sử chuyến hiện tại bằng dữ liệu trong file?`)) {
+      replaceTrips(raw.trips);
+      if (Array.isArray(raw.fuelups)) replaceFuelups(raw.fuelups);
+    }
     toast('Đã nhập cấu hình');
   } catch (err) {
     toast('File không hợp lệ: ' + err.message, 5000);
@@ -358,6 +436,14 @@ $('btnFull').addEventListener('click', async () => {
 
 // ------------------------------------------------------------------ khởi động
 
+// Spec 002: cấu hình cũ (trước khi có trip computer) được thêm trang "Chuyến" đúng một lần.
+if (!settings.tripPageAdded) {
+  const hasCalc = config.pages.some((p) => p.widgets.some((w) => PIDS[w.pid]?.kind === 'calc'));
+  if (!hasCalc) config.pages.push(defaultConfig().pages.find((p) => p.name === 'Chuyến'));
+  settings.tripPageAdded = true;
+  persist();
+}
+
 dashboard.render();
 applyDisplaySettings();
 
@@ -374,4 +460,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 if (new URLSearchParams(location.search).has('demo')) startSession(new DemoTransport());
 
 // Lộ ra để debug trong console.
-window.obd = { session, dashboard, config };
+window.obd = { session, dashboard, config, recorder, tripsView };

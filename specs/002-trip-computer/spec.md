@@ -1,6 +1,6 @@
 # Spec 002 – Trip computer (quãng đường, nhiên liệu theo chuyến)
 
-- **Trạng thái:** Bản nháp – chờ người dùng duyệt
+- **Trạng thái:** Đã cài đặt, đạt AC bằng demo; chờ thử xe thật (người dùng duyệt 2026-12-09, dùng quyết định mặc định D1–D6)
 - **Cập nhật:** 2026-12-09
 - **Phụ thuộc:** Spec 001 (kết nối, poller, dashboard)
 
@@ -68,7 +68,7 @@ Xe đã thử (log 2026-12-09, CAN 11/500, clone ELM327 v2.1) hỗ trợ: `010C`
 
 ### Cài đặt
 
-- **FR-130** Bật/tắt ghi chuyến; loại nhiên liệu (xăng/dầu); dung tích động cơ (L, cho FR-111.3); nguồn nhiên liệu (tự động / ép chọn); hệ số hiệu chỉnh; giá nhiên liệu; thời gian gộp chuyến (phút).
+- **FR-130** Bật/tắt ghi chuyến; loại nhiên liệu (xăng/dầu); dung tích động cơ (L, cho FR-111.3); nguồn nhiên liệu (tự động / ép chọn); hệ số hiệu chỉnh; giá nhiên liệu; thời gian gộp chuyến (phút); tự hiện bảng tổng kết.
 
 ### Lưu trữ
 
@@ -97,9 +97,11 @@ Xe đã thử (log 2026-12-09, CAN 11/500, clone ELM327 v2.1) hỗ trợ: `010C`
 - Đọc mức xăng trong bình khi xe không hỗ trợ `012F`.
 - Chấm điểm phong cách lái (để spec sau).
 
-## Câu hỏi còn mở (cần người dùng trả lời)
+## Quyết định mặc định (người dùng yêu cầu code khi chưa trả lời Q1–Q4; mọi giá trị đổi được trong Cài đặt)
 
-- **Q1** Xe chạy xăng hay dầu? Dòng xe / dung tích động cơ? (ảnh hưởng FR-111, mặc định xăng)
-- **Q2** Giá nhiên liệu mặc định muốn đặt bao nhiêu?
-- **Q3** Thời gian gộp chuyến 5 phút có hợp lý không?
-- **Q4** Có cần bảng tổng kết tự hiện khi tắt máy không, hay chỉ lưu im lặng vào lịch sử?
+- **Q1 → D1** Nhiên liệu: **xăng**. Dung tích động cơ: **1,5 L** (chỉ dùng cho speed-density; xe đã thử có MAF nên không ảnh hưởng).
+- **Q2 → D2** Giá nhiên liệu: **20.000 đ/L**.
+- **Q3 → D3** Gộp chuyến: **5 phút**.
+- **Q4 → D4** Bảng tổng kết **tự hiện** khi chuyến kết thúc (có thể tắt: FR-130 thêm "Tự hiện tổng kết").
+- **D5** Mức tiêu hao trung bình tính bằng *lít / quãng đường tích phân* (cùng tập mẫu, không lệch khi có khoảng hở); quãng đường hiển thị dùng FR-108.
+- **D6** Tiêu hao tức thời (L/100 km) để trống khi < 5 km/h; khi đó xem đồng hồ "Lưu lượng nhiên liệu (L/h)".

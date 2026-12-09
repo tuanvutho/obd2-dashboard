@@ -4,7 +4,8 @@
 import { Transport } from './transport.js';
 import { hex2 } from '../obd/pids.js';
 
-const SUPPORTED = [0x04, 0x05, 0x0b, 0x0c, 0x0d, 0x0f, 0x10, 0x11, 0x20, 0x2f, 0x40, 0x42];
+// Giống xe thật của người dùng: có MAF và 0131, không có 015E.
+const SUPPORTED = [0x04, 0x05, 0x0b, 0x0c, 0x0d, 0x0f, 0x10, 0x11, 0x20, 0x2f, 0x31, 0x40, 0x42];
 
 class VirtualCar {
   t = 0;
@@ -15,8 +16,17 @@ class VirtualCar {
   iat = 30;
   fuel = 63;
   volt = 14.1;
+  engineOn = true;
+  odoKm = 1234.4; // bộ đếm 0131 (spec 002, FR-150)
 
   step(dt) {
+    if (!this.engineOn) {
+      this.speed = 0;
+      this.rpm = 0;
+      this.throttle = 0;
+      this.volt = 12.4;
+      return;
+    }
     this.t += dt;
     // Chu kỳ lái 40 s: tăng tốc, chạy đều, phanh, dừng đèn đỏ.
     const p = this.t % 40;
@@ -47,6 +57,7 @@ class VirtualCar {
     this.iat += (34 + this.speed * 0.02 - this.iat) * dt * 0.05;
     this.fuel = Math.max(0, this.fuel - dt * 0.004);
     this.volt = 14.0 + Math.sin(this.t / 3) * 0.12 + (Math.random() - 0.5) * 0.04;
+    this.odoKm += (this.speed * dt) / 3600;
   }
 
   get load() {
@@ -79,11 +90,18 @@ class VirtualCar {
       case 0x0d: return [clamp(this.speed)];
       case 0x0f: return [clamp(this.iat + 40)];
       case 0x10: {
-        const v = Math.round(((this.rpm * this.load) / 2600) * 100);
+        // Speed-density của động cơ 1,5 L, VE 0,85 → ~2,5 g/s khi chạy không tải, ~15 g/s khi chạy đều 95 km/h.
+        const mapKpa = 28 + this.load * 0.75;
+        const maf = ((this.rpm / 120) * 1.5 * 0.85 * mapKpa * 28.97) / (8.314 * (this.iat + 273.15));
+        const v = Math.round(maf * 100);
         return [(v >> 8) & 0xff, v & 0xff];
       }
       case 0x11: return [clamp((this.throttle * 255) / 100)];
       case 0x2f: return [clamp((this.fuel * 255) / 100)];
+      case 0x31: {
+        const v = Math.floor(this.odoKm) & 0xffff;
+        return [(v >> 8) & 0xff, v & 0xff];
+      }
       case 0x42: {
         const v = Math.round(this.volt * 1000);
         return [(v >> 8) & 0xff, v & 0xff];
@@ -134,6 +152,15 @@ export class DemoTransport extends Transport {
     clearInterval(this.#timer);
     this.connected = false;
     this.emit('disconnect', { expected: false });
+  }
+
+  /** FR-150: tắt / nổ máy xe ảo (tắt máy → ECU im lặng, mọi PID trả NO DATA). */
+  setEngine(on) {
+    this.#car.engineOn = !!on;
+  }
+
+  get engineOn() {
+    return this.#car.engineOn;
   }
 
   info() {
@@ -220,6 +247,7 @@ export class DemoTransport extends Transport {
       extraDelay = 1200;
     }
     if (!cmd.startsWith('01') || cmd.length < 4) return { body: search + 'NO DATA', extraDelay };
+    if (!this.#car.engineOn) return { body: search + 'NO DATA', extraDelay: extraDelay + 80 };
     let hex = cmd.slice(2);
     // Hậu tố số phản hồi (1 ký tự hex cuối khi độ dài lẻ).
     if (hex.length % 2 === 1) hex = hex.slice(0, -1);

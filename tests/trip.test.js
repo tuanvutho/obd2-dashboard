@@ -1,0 +1,202 @@
+// Kiểm thử không cần thư viện: mở tests/index.html qua static server.
+import { mafToLph, speedDensityMaf, trapezoid, odoDelta, tripDistance, per100, suggestCalib, pickFuelSource } from '../js/obd/fuel.js';
+import { TripRecorder, summarize } from '../js/obd/trip.js';
+
+const results = [];
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+  } catch (e) {
+    results.push({ name, ok: false, err: e.message });
+  }
+}
+function eq(a, b, msg = '') {
+  if (a !== b) throw new Error(`${msg} mong đợi ${JSON.stringify(b)}, nhận ${JSON.stringify(a)}`);
+}
+function near(a, b, tol, msg = '') {
+  if (!(Math.abs(a - b) <= tol)) throw new Error(`${msg} mong đợi ≈${b} (±${tol}), nhận ${a}`);
+}
+
+// ---------------------------------------------------------------- fuel.js
+
+test('MAF 3,53 g/s (xăng) ≈ 1,16 L/h', () => near(mafToLph(3.53, 'petrol'), 1.1604, 0.001));
+test('MAF dầu dùng AFR 14,5 / 832 g/L', () => near(mafToLph(10, 'diesel'), (10 * 3600) / (14.5 * 832), 1e-9));
+test('Speed-density 800 rpm, 30 kPa, 30 °C, 1,5 L ≈ 2,93 g/s', () =>
+  near(speedDensityMaf({ rpm: 800, mapKpa: 30, iatC: 30, dispL: 1.5, ve: 0.85 }), 2.931, 0.002));
+test('Speed-density thiếu dữ liệu → null', () => eq(speedDensityMaf({ rpm: 800, mapKpa: NaN, iatC: 30 }), null));
+test('Tích phân 60 km/h trong 1 s = 1/60 km', () => near(trapezoid({ v: 60, t: 0 }, { v: 60, t: 1000 }).area, 1 / 60, 1e-9));
+test('Tích phân hình thang 0→72 km/h trong 2 s = 0,02 km', () => near(trapezoid({ v: 0, t: 0 }, { v: 72, t: 2000 }).area, 0.02, 1e-9));
+test('Khoảng hở > 5 s không tích phân', () => {
+  const r = trapezoid({ v: 60, t: 0 }, { v: 60, t: 6000 });
+  eq(r.area, 0);
+  eq(r.gapS, 6);
+});
+test('0131 hợp lệ', () => eq(odoDelta(100, 105, 4.8), 5));
+test('0131 bị xoá về 0 → bỏ', () => eq(odoDelta(100, 3, 4), null));
+test('0131 quay vòng 65535 → bỏ', () => eq(odoDelta(65530, 3, 10), null));
+test('0131 nhảy bất thường → bỏ', () => eq(odoDelta(100, 200, 10), null));
+test('Quãng đường theo 0131 + phần bù tích phân', () => {
+  const d = tripDistance({ distInt: 10.3, odoStart: 1000, odoLast: 1010, distAtOdoStart: 0.2, distAtOdoLast: 10.1 });
+  eq(d.by, 'odo');
+  near(d.km, 10.4, 1e-9);
+});
+test('Chuyến ngắn (< 2 km theo 0131) → dùng tích phân', () => {
+  const d = tripDistance({ distInt: 1.3, odoStart: 1000, odoLast: 1001, distAtOdoStart: 0, distAtOdoLast: 1.2 });
+  eq(d.by, 'int');
+  eq(d.km, 1.3);
+});
+test('L/100 km chỉ khi ≥ 0,5 km', () => {
+  eq(per100(1, 0.4), null);
+  near(per100(0.6, 10), 6, 1e-9);
+});
+test('AC-106: thực tế 40 L, app 36 L → hệ số 1,11', () => eq(suggestCalib(40, 36), 1.11));
+test('Nguồn nhiên liệu tự động: chỉ có MAF → maf', () => eq(pickFuelSource('auto', (k) => k === 'maf'), 'maf'));
+test('Nguồn nhiên liệu tự động: 015E ưu tiên', () => eq(pickFuelSource('auto', () => true), 'fuelrate'));
+test('Nguồn nhiên liệu: chỉ MAP + IAT → speed-density', () => eq(pickFuelSource('auto', (k) => k === 'map' || k === 'iat'), 'sd'));
+test('Ép nguồn không được hỗ trợ → null', () => eq(pickFuelSource('fuelrate', (k) => k === 'maf'), null));
+
+// ---------------------------------------------------------------- TripRecorder (đồng hồ giả)
+
+function makeRec(settings = {}) {
+  const clock = { t: 1_700_000_000_000 };
+  const s = { fuelType: 'petrol', fuelCalib: 1, fuelPrice: 20000, tripMergeMin: 5, engineL: 1.5, ...settings };
+  const rec = new TripRecorder(s, () => clock.t);
+  rec.setSource('maf');
+  const events = [];
+  for (const ev of ['start', 'ended', 'closed', 'resume', 'needOdo']) rec.on(ev, (x) => events.push([ev, x]));
+  // Chạy n giây: mỗi 200 ms một mẫu rpm/speed/maf, tick mỗi giây.
+  const drive = (seconds, { rpm = 1500, speed = 36, maf = 10 } = {}) => {
+    for (let i = 0; i < seconds * 5; i++) {
+      clock.t += 200;
+      rec.onSample('rpm', rpm);
+      rec.onSample('speed', speed);
+      rec.onSample('maf', maf);
+      if (i % 5 === 4) rec.tick();
+    }
+  };
+  const wait = (seconds) => {
+    for (let i = 0; i < seconds; i++) {
+      clock.t += 1000;
+      rec.tick();
+    }
+  };
+  return { rec, clock, events, drive, wait, s };
+}
+
+test('Máy nổ → bắt đầu chuyến (FR-101)', () => {
+  const { rec, drive } = makeRec();
+  drive(1);
+  eq(rec.state, 'running');
+});
+test('Không bắt đầu khi rpm ≤ 300', () => {
+  const { rec, drive } = makeRec();
+  drive(2, { rpm: 0, speed: 0 });
+  eq(rec.state, 'idle');
+});
+test('36 km/h × 100 s ≈ 1,0 km, nhiên liệu khớp MAF (AC-101)', () => {
+  const { rec, drive } = makeRec();
+  drive(100);
+  near(rec.trip.distInt, 1.0, 0.01);
+  near(rec.trip.fuelL, (mafToLph(10) * 100) / 3600, 0.002);
+  near(rec.trip.moveS, 100, 0.5);
+});
+test('Đứng yên nổ máy → tính thời gian & nhiên liệu đứng yên', () => {
+  const { rec, drive } = makeRec();
+  drive(20, { speed: 0, rpm: 800, maf: 3 });
+  near(rec.trip.idleS, 20, 0.5);
+  near(rec.trip.idleFuelL, rec.trip.fuelL, 1e-9);
+  eq(rec.trip.distInt, 0);
+});
+test('Tắt máy 30 s → kết thúc, phát "ended" (FR-102)', () => {
+  const { rec, drive, wait, events } = makeRec();
+  drive(10);
+  drive(5, { rpm: 0, speed: 0, maf: 0 });
+  wait(26);
+  eq(rec.state, 'ended');
+  eq(events.filter((e) => e[0] === 'ended').length, 1);
+});
+test('Nổ lại trong 5 phút → gộp chuyến (FR-103, AC-103)', () => {
+  const { rec, drive, wait, events } = makeRec();
+  drive(10);
+  wait(40);
+  drive(10);
+  eq(rec.state, 'running');
+  eq(rec.trip.merged, 1);
+  eq(events.filter((e) => e[0] === 'closed').length, 0);
+  near(rec.trip.distInt, 0.2, 0.01);
+});
+test('Quá thời gian gộp → đóng chuyến, phát "closed"', () => {
+  const { rec, drive, wait, events } = makeRec();
+  drive(10);
+  wait(6 * 60);
+  eq(rec.state, 'idle');
+  const closed = events.filter((e) => e[0] === 'closed');
+  eq(closed.length, 1);
+  eq(closed[0][1].calib, 1);
+});
+test('Gộp = 0 phút → đóng ngay khi kết thúc', () => {
+  const { rec, drive, wait } = makeRec({ tripMergeMin: 0 });
+  drive(10);
+  wait(31);
+  eq(rec.state, 'idle');
+});
+test('Khôi phục sau tải lại trang rồi nổ máy → tiếp tục chuyến (FR-105, AC-104)', () => {
+  const a = makeRec();
+  a.drive(50);
+  const snap = JSON.parse(JSON.stringify(a.rec.snapshot()));
+  const b = makeRec();
+  b.clock.t = a.clock.t + 20000;
+  b.rec.restore(snap);
+  eq(b.rec.state, 'ended');
+  b.drive(50);
+  eq(b.rec.state, 'running');
+  near(b.rec.trip.distInt, 1.0, 0.02);
+});
+test('Quãng đường không theo dõi giữa hai chuyến (FR-110)', () => {
+  const { rec, drive } = makeRec();
+  rec.lastOdo = 1000;
+  drive(1);
+  rec.onSample('odo', 1012);
+  eq(rec.trip.untrackedKm, 12);
+});
+test('Kết thúc thủ công → đóng ngay (FR-104)', () => {
+  const { rec, drive, events } = makeRec();
+  drive(10);
+  rec.endNow();
+  eq(rec.state, 'idle');
+  eq(events.filter((e) => e[0] === 'closed').length, 1);
+});
+test('Tổng kết: L/100 km, chi phí, tốc độ TB', () => {
+  const { rec, drive } = makeRec();
+  drive(100);
+  const s = summarize(rec.trip, rec.settings);
+  near(s.l100, (s.liters / s.kmInt) * 100, 1e-9);
+  near(s.cost, s.liters * 20000, 1e-6);
+  near(s.avgSpeed, 36, 0.5);
+});
+test('Hệ số hiệu chỉnh nhân vào lít', () => {
+  const { rec, drive } = makeRec({ fuelCalib: 1.2 });
+  drive(30);
+  const s = summarize(rec.trip, rec.settings);
+  near(s.liters, rec.trip.fuelL * 1.2, 1e-9);
+});
+
+// ---------------------------------------------------------------- hiển thị
+
+const out = document.getElementById('out');
+for (const r of results) {
+  const div = document.createElement('div');
+  div.className = r.ok ? 'ok' : 'fail';
+  div.textContent = `${r.ok ? '✔' : '✘'} ${r.name}`;
+  if (!r.ok) {
+    const pre = document.createElement('pre');
+    pre.textContent = r.err;
+    div.appendChild(pre);
+  }
+  out.appendChild(div);
+}
+const failed = results.filter((r) => !r.ok).length;
+document.getElementById('summary').textContent = `${results.length - failed}/${results.length} đạt${failed ? ` – ${failed} lỗi` : ''}`;
+document.getElementById('summary').className = failed ? 'fail' : 'ok';
+window.testResults = { total: results.length, failed, results };

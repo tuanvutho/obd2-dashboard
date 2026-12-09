@@ -95,6 +95,7 @@ export class Diagnostics {
       .join('');
 
     this.$('btnSimDrop').hidden = s.transport?.kind !== 'demo';
+    this.$('btnSimEngine').hidden = s.transport?.kind !== 'demo'; // spec 002, FR-150
 
     const rows = [...st.latency.entries()].sort((a, b) => b[1].n + b[1].to - (a[1].n + a[1].to)).slice(0, 30);
     const ms = (v, n) => (n ? v.toFixed(0) : '–');
