@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xem trước giao diện đồng hồ</title>
+<style>
+  body { margin: 0; background: #050608; color: #ddd; font-family: system-ui, sans-serif; }
+  h2 { font-weight: 500; font-size: 15px; letter-spacing: .08em; margin: 0 0 10px; color: #999; }
+  .theme { padding: 18px 14px 22px; border-bottom: 1px solid #1a1c22; }
+  .row { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  .row svg { width: min(46vw, 330px); height: auto; }
+  .mid { min-width: 110px; text-align: center; display: flex; flex-direction: column; gap: 8px; }
+  .mid div small { display: block; font-size: 11px; opacity: .6; letter-spacing: .1em; }
+  .mid div b { font-size: 20px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const THEMES = [
+  { id: 'sport', name: 'THỂ THAO (hiện tại)', bg: '#0b0d12', face: '#11141b', ring: '#232733', ringW: 3,
+    tick: '#5b6272', major: '#cfd6e4', num: '#cfd6e4', font: 'system-ui', numW: 600,
+    needle: '#39d0ff', needleW: 4, arc: '#39d0ff', arcW: 10, hub: '#39d0ff', val: '#ffffff', valFont: 'system-ui', valW: 700, glow: 0 },
+  { id: 'lux', name: 'SANG TRỌNG', bg: '#07070a', face: '#0c0c10', ring: '#c9b28a', ringW: 2.5, ring2: '#5d5242',
+    tick: '#6f6553', major: '#e8d9bb', num: '#e8d9bb', font: 'Cambria, "Times New Roman", "Noto Serif", serif', numW: 400,
+    needle: '#f3e6c8', needleW: 2, arc: null, hub: '#c9b28a', val: '#f3e6c8', valFont: 'Cambria, "Times New Roman", "Noto Serif", serif', valW: 400, glow: 4, fine: true },
+  { id: 'classic', name: 'CỔ ĐIỂN', bg: '#000', face: '#000', ring: '#3a3a3a', ringW: 6,
+    tick: '#bbbbbb', major: '#ffffff', num: '#ffffff', font: '"Arial Narrow", Arial, sans-serif', numW: 700,
+    needle: '#ff6a1a', needleW: 5, arc: null, hub: '#222', val: '#ffffff', valFont: 'Arial, sans-serif', valW: 700, glow: 0, red: true },
+  { id: 'min', name: 'TỐI GIẢN', bg: '#0a0a0a', face: 'none', ring: 'none', ringW: 0,
+    tick: '#2a2a2a', major: '#444', num: 'none', font: 'system-ui', numW: 300,
+    needle: 'none', needleW: 0, arc: '#e9e9e9', arcW: 4, hub: 'none', val: '#ffffff', valFont: 'system-ui', valW: 200, glow: 0, big: true },
+];
+
+const A0 = -225, A1 = 45; // góc quét 270°
+const pol = (cx, cy, r, a) => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+function arcPath(r, a0, a1) {
+  const [x0, y0] = pol(150, 150, r, a0), [x1, y1] = pol(150, 150, r, a1);
+  return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+}
+
+function dial(t, { max, step, minor, label, unit, redFrom, scale = 1 }) {
+  const ns = 'http://www.w3.org/2000/svg';
+  let s = `<svg viewBox="0 0 300 300" xmlns="${ns}">`;
+  s += `<defs><filter id="g-${t.id}" filterUnits="userSpaceOnUse" x="0" y="0" width="300" height="300"><feGaussianBlur stdDeviation="${t.glow}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <radialGradient id="f-${t.id}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="${t.id === 'lux' ? '#17161b' : t.face}"/><stop offset="1" stop-color="${t.face}"/></radialGradient></defs>`;
+  if (t.face !== 'none') s += `<circle cx="150" cy="150" r="140" fill="url(#f-${t.id})"/>`;
+  if (t.ring !== 'none') s += `<circle cx="150" cy="150" r="140" fill="none" stroke="${t.ring}" stroke-width="${t.ringW}"/>`;
+  if (t.ring2) s += `<circle cx="150" cy="150" r="133" fill="none" stroke="${t.ring2}" stroke-width="0.8"/>`;
+  if (t.red && redFrom) s += `<path d="${arcPath(118, A0 + (redFrom / max) * 270, A1)}" stroke="#d11" stroke-width="10" fill="none"/>`;
+  if (t.arc) s += `<path d="${arcPath(t.big ? 128 : 124, A0, A1)}" stroke="#222" stroke-width="${t.arcW}" fill="none" stroke-linecap="round"/>
+                   <path class="val-arc" d="${arcPath(t.big ? 128 : 124, A0, A1)}" stroke="${t.arc}" stroke-width="${t.arcW}" fill="none" stroke-linecap="round" pathLength="1000" stroke-dasharray="0 1000"/>`;
+  const n = max / minor;
+  for (let i = 0; i <= n; i++) {
+    const v = i * minor, a = A0 + (v / max) * 270, isMaj = v % step === 0;
+    if (t.big && !isMaj) continue;
+    const r0 = t.fine ? (isMaj ? 112 : 120) : (isMaj ? 108 : 118);
+    const [x0, y0] = pol(150, 150, r0, a), [x1, y1] = pol(150, 150, t.fine ? 128 : 128, a);
+    const col = t.red && redFrom && v >= redFrom ? '#ff3b3b' : isMaj ? t.major : t.tick;
+    s += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${col}" stroke-width="${isMaj ? (t.fine ? 1.6 : 3) : t.fine ? 0.7 : 1.2}"/>`;
+    if (isMaj && t.num !== 'none') {
+      const [tx, ty] = pol(150, 150, t.fine ? 96 : 90, a);
+      s += `<text x="${tx}" y="${ty + 6}" text-anchor="middle" fill="${col === '#ff3b3b' ? '#ff3b3b' : t.num}" font-family='${t.font}' font-weight="${t.numW}" font-size="${t.fine ? 17 : 19}" ${t.fine ? 'font-style="italic"' : ''}>${v / scale}</text>`;
+    }
+  }
+  s += `<text x="150" y="${t.big ? 120 : 104}" text-anchor="middle" fill="${t.num === 'none' ? '#777' : t.num}" opacity=".7" font-family='${t.font}' font-size="${t.big ? 14 : 12}" letter-spacing="${t.fine ? 3 : 1}">${label}</text>`;
+  s += `<text class="val" x="150" y="${t.big ? 185 : 215}" text-anchor="middle" fill="${t.val}" font-family='${t.valFont}' font-weight="${t.valW}" font-size="${t.big ? 68 : 38}" ${t.glow ? `filter="url(#g-${t.id})"` : ''}>0</text>`;
+  s += `<text x="150" y="${t.big ? 212 : 238}" text-anchor="middle" fill="${t.num === 'none' ? '#777' : t.num}" opacity=".6" font-family='${t.font}' font-size="12" letter-spacing="2">${unit}</text>`;
+  if (t.needle !== 'none') {
+    s += `<g class="needle" ${t.glow ? `filter="url(#g-${t.id})"` : ''}>`;
+    if (t.id === 'lux') s += `<path d="M150 154 L150 28" stroke="${t.needle}" stroke-width="${t.needleW}" stroke-linecap="round"/><path d="M150 150 L150 176" stroke="#c9b28a" stroke-width="4" stroke-linecap="round"/>`;
+    else if (t.id === 'classic') s += `<path d="M146 160 L150 30 L154 160 Z" fill="${t.needle}"/>`;
+    else s += `<path d="M150 150 L150 34" stroke="${t.needle}" stroke-width="${t.needleW}" stroke-linecap="round"/>`;
+    s += `</g><circle cx="150" cy="150" r="${t.id === 'lux' ? 7 : 11}" fill="${t.hub}" ${t.id === 'lux' ? 'stroke="#f3e6c8" stroke-width="1"' : ''}/>`;
+  }
+  return s + '</svg>';
+}
+
+const root = document.getElementById('root');
+for (const t of THEMES) {
+  const sec = document.createElement('section');
+  sec.className = 'theme';
+  sec.style.background = t.bg;
+  const midStyle = `color:${t.val};font-family:${t.valFont.replace(/"/g, "'")}`;
+  sec.innerHTML = `<h2>${t.name}</h2><div class="row">
+    ${dial(t, { max: 6000, step: 1000, minor: 250, label: 'RPM', unit: '× 1000 v/ph', redFrom: 5000, scale: 1000 })}
+    <div class="mid" style="${midStyle}">
+      <div><small>NƯỚC MÁT</small><b class="m-cool">82 °C</b></div>
+      <div><small>CHUYẾN</small><b class="m-trip">12,4 km</b></div>
+      <div><small>TIÊU HAO</small><b class="m-cons">8,6 L/100</b></div>
+    </div>
+    ${dial(t, { max: 200, step: 20, minor: 5, label: 'KM/H', unit: 'km/h' })}
+  </div>`;
+  root.appendChild(sec);
+}
+
+// Kim chạy theo một chu kỳ lái giả + màn chào quét kim.
+const dials = [...document.querySelectorAll('svg')].map((svg, i) => ({ svg, max: i % 2 ? 200 : 6000, disp: 0 }));
+const t0 = performance.now();
+function frame(ts) {
+  const t = (ts - t0) / 1000;
+  let rpm, spd;
+  if (t < 1.6) { const k = Math.sin(Math.min(1, t / 1.6) * Math.PI); rpm = k * 6000; spd = k * 200; }
+  else {
+    const p = (t - 1.6) % 14;
+    spd = p < 6 ? p * 15 : p < 10 ? 90 + 4 * Math.sin(p * 2) : Math.max(0, 90 - (p - 10) * 22);
+    const gear = [[20, 110], [40, 60], [65, 42], [999, 30]].find(([l]) => spd < l)[1];
+    rpm = Math.max(780, spd * gear + (p < 6 ? 900 : 0)) + Math.sin(t * 9) * 25;
+  }
+  for (const d of dials) {
+    const target = d.max === 200 ? spd : rpm;
+    d.disp += (target - d.disp) * 0.18;
+    const a = (d.disp / d.max) * 270 - 135;
+    d.svg.querySelector('.needle')?.setAttribute('transform', `rotate(${a} 150 150)`);
+    const arc = d.svg.querySelector('.val-arc');
+    if (arc) arc.setAttribute('stroke-dasharray', `${(d.disp / d.max) * 1000} 1000`);
+    d.svg.querySelector('.val').textContent = Math.round(d.max === 200 ? d.disp : d.disp / 10) * (d.max === 200 ? 1 : 10);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
