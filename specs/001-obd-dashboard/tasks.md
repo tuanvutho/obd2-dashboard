@@ -66,3 +66,4 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [~] 002 – Trip computer: quãng đường, nhiên liệu, lịch sử chuyến → `specs/002-trip-computer/` (xong code + demo, chờ thử xe thật)
 - [ ] 003 – Đọc / xoá mã lỗi (Mode 03/04) – cần mục rủi ro theo constitution 4.1
 - [ ] 004 – Ghi log chi tiết + đồ thị theo thời gian
+- [ ] (để sau, khi tính năng ổn định) – App native: ưu tiên Android bọc bằng Capacitor (ghi chuyến nền, tự kết nối khi lên xe); iOS cần Apple Developer 99 USD/năm. Cần sửa constitution (bước build riêng cho thư mục app). Ghi nhận 2026-12-09.
