@@ -109,8 +109,16 @@ export class Elm327 extends Emitter {
       }
       const raw = await wait;
       const ms = performance.now() - t0;
-      if (raw === null) this.#needDrain = true;
       const res = interpret(cmd, raw, ms);
+      if (raw === null) {
+        this.#needDrain = true;
+        // Giữ các dòng đã nhận trước khi hết giờ (vd ATMA gõ tay đang nghe liên tục).
+        res.partial = this.#buf
+          .split(/[\r\n]+/)
+          .map((l) => l.trim())
+          .filter((l) => l && norm(l) !== norm(cmd))
+          .slice(0, 50);
+      }
       this.emit('rx', res);
       return res;
     };

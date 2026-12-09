@@ -54,7 +54,9 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T35 Thang tốc độ mặc định 0–200, tự chuyển cấu hình cũ max 220 → 200 (FR-042) – `js/obd/pids.js`, `js/core/storage.js`
 - [x] T36 Mặt đồng hồ kim kiểu Thể thao theo bản xem trước (FR-043) – `js/ui/gauges.js`, `css/app.css`
 - [~] T37 Nghe bus trong màn hình chẩn đoán: `Elm327.monitor`, `ObdSession.listenBus`, `bus-monitor.js` + test, giả lập HUD trong demo, nút + bảng kết quả (FR-066)
+  - Thử xe 2026-12-09 (clone v2.1): nút trả `NO DATA` sau 0,2 s ở cả hai chế độ; gõ tay `ATAR` + `ATMA` thì TIMEOUT 8 s (= nghe liên tục). → bỏ `ATCF/ATCM`, lọc bằng phần mềm, thang lùi cấu hình.
 - [x] T38 Khung kết quả lệnh gõ tay dưới ô gửi lệnh thô (FR-064) – log chạy liên tục nên không đọc kịp
+- [x] T39 Lệnh TIMEOUT vẫn giữ các dòng đã nhận (`partial`), hiện trong khung lệnh gõ tay (FR-064)
 - [ ] T34 Làm rõ phản hồi "lạ" trong log (`41100161` MAF, `410578`, `41046A`… dù app không hỏi) – nghi có thiết bị OBD khác cùng hỏi trên bus
 
 ## Kiểm thử chấp nhận

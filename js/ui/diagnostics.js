@@ -54,6 +54,7 @@ export class Diagnostics {
       try {
         const r = await session.sendRaw(cmd);
         item.text = r.ok ? r.lines.join(' | ') || '(trống)' : r.error + (r.lines.length ? ' · ' + r.lines.join(' | ') : '');
+        if (r.partial) item.text += r.partial.length ? ` · đã nhận ${r.partial.length} dòng: ${r.partial.join(' | ')}` : ' · không nhận được dòng nào';
         item.ms = r.ms;
         item.bad = !r.ok;
       } catch (err) {
@@ -213,12 +214,21 @@ export class Diagnostics {
         durationMs: dur * 1000,
         onProgress: (stats, t) => (out.innerHTML = this.#busTable(stats, t, mode)),
       });
+      const tries = r.attempts.map(
+        (a) => `${a.config}: ${a.frames} gói / ${(a.ms / 1000).toFixed(1)} s${a.other.length ? ` (${a.other.join(', ')})` : ''}${a.early ? ' → dừng sớm, thử cấu hình sau' : ''}`,
+      );
       let html = this.#busTable(r.stats, r.durationS, mode, true);
+      html = `<p class="hint">Cấu hình dùng: <b>${esc(r.config)}</b>${tries.length > 1 ? ` · đã thử: ${esc(tries.join(' · '))}` : ''}</p>` + html;
       if (r.setupErrors.length) html = `<p class="warn">Adapter không nhận lệnh: ${esc(r.setupErrors.join(' · '))}</p>` + html;
       if (r.error) html = `<p class="warn">Kết thúc bất thường: ${esc(r.error)} (dừng do ${esc(r.stoppedBy)})</p>` + html;
       out.innerHTML = html;
       const inf = this.session.info;
-      const head = `Nghe bus – ${mode === 'all' ? 'tất cả gói tin' : 'chẩn đoán 7xx'} – ${new Date().toLocaleString('vi-VN')} – adapter ${inf.elmVersion || '?'}${r.setupErrors.length ? ` – lỗi cài đặt: ${r.setupErrors.join(', ')}` : ''}`;
+      const head = [
+        `Nghe bus – ${mode === 'all' ? 'tất cả gói tin' : 'chẩn đoán 7xx'} – ${new Date().toLocaleString('vi-VN')} – adapter ${inf.elmVersion || '?'}`,
+        `Cấu hình dùng: ${r.config}`,
+        ...(tries.length > 1 ? ['Các lần thử:', ...tries.map((t) => '  ' + t)] : []),
+        ...(r.setupErrors.length ? [`Lỗi cài đặt: ${r.setupErrors.join(', ')}`] : []),
+      ].join('\n');
       this.#busText = r.stats.toText(r.durationS, head);
       copyBtn.hidden = false;
     } catch (e) {
@@ -256,7 +266,9 @@ export class Diagnostics {
             : 'Không thấy dữ liệu xe tự phát – cổng OBD có thể đi qua gateway, chỉ trả lời khi được hỏi.',
         );
       }
-      if (!stats.frames) v.push('Không nghe thấy gói nào: xe chưa bật chìa khoá, adapter không hỗ trợ ATMA, hoặc bộ lọc không khớp.');
+      if (!stats.frames && stats.skipped) v.push(`Có ${stats.skipped} gói nhưng không thuộc ID 7xx – thử chế độ "Tất cả".`);
+      else if (!stats.frames) v.push('Không nghe thấy gói nào: xe chưa bật chìa khoá hoặc adapter không hỗ trợ ATMA.');
+      if (stats.groups.has('?|') || [...stats.groups.values()].some((g) => g.id === '?')) v.push('Adapter chỉ nghe được khi không in ID, nên không phân biệt được ai hỏi, ai trả lời.');
       if (stats.other.size) v.push('Có dòng lạ/lỗi từ adapter (xem bên dưới) – adapter clone có thể không chịu được nghe lâu.');
       verdict = `<ul>${v.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     }

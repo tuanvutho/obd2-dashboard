@@ -456,8 +456,13 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
 }
 
-// Cho phép mở nhanh demo qua URL: ?demo
-if (new URLSearchParams(location.search).has('demo')) startSession(new DemoTransport());
+// Cho phép mở nhanh demo qua URL: ?demo (thêm &clone để giả lập lỗi clone khi nghe bus, FR-066)
+const qs = new URLSearchParams(location.search);
+if (qs.has('demo')) {
+  const demo = new DemoTransport();
+  demo.cloneQuirk = qs.has('clone');
+  startSession(demo);
+}
 
 // Lộ ra để debug trong console.
 window.obd = { session, dashboard, config, recorder, tripsView };

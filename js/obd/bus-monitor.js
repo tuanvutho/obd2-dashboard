@@ -9,7 +9,17 @@ const HEX3 = /^[0-9A-F]{3}$/;
 
 /** Tách một dòng thành { id, idNum, bytes } hoặc null nếu không phải gói tin (vd BUFFER FULL). */
 export function parseFrameLine(line) {
-  const tok = line.trim().toUpperCase().split(/\s+/);
+  const s = line.trim().toUpperCase();
+  // ATS0: không có dấu cách. ID 11 bit (3 ký tự) + n byte → độ dài lẻ; ID 29 bit (8 ký tự) → chẵn.
+  if (/^[0-9A-F]+$/.test(s)) {
+    const idLen = s.length % 2 === 1 ? 3 : 8;
+    if (s.length < idLen + 2) return null;
+    const hex = s.slice(idLen);
+    const bytes = [];
+    for (let i = 0; i < hex.length; i += 2) bytes.push(parseInt(hex.slice(i, i + 2), 16));
+    return { id: s.slice(0, idLen), idNum: parseInt(s.slice(0, idLen), 16), bytes };
+  }
+  const tok = s.split(/\s+/);
   if (!tok.length) return null;
   let id;
   let rest;
@@ -100,14 +110,37 @@ export function describeDiag(f) {
 /** Bộ gom kết quả một lần nghe. */
 export class BusStats {
   frames = 0;
+  skipped = 0; // gói bị lọc bỏ (không đúng chế độ)
   groups = new Map(); // key → { id, name, text, count, last }
   other = new Map(); // dòng không phải gói tin (BUFFER FULL, CAN ERROR...) → số lần
 
+  /**
+   * @param {(idNum:number)=>boolean} [accept] lọc ID bằng phần mềm (FR-066).
+   * @param {boolean} [headers=true] false = adapter không in ID (ATH0): mọi dòng hex là dữ liệu không rõ ID.
+   */
+  constructor(accept = () => true, headers = true) {
+    this.accept = accept;
+    this.headers = headers;
+  }
+
   add(line) {
+    const s = line.trim().toUpperCase();
+    if (!this.headers && /^[0-9A-F ]+$/.test(s)) {
+      const key = '?|' + s.replace(/ /g, '').slice(0, 4); // gom theo 2 byte đầu (vd 41 05)
+      let g = this.groups.get(key);
+      if (!g) this.groups.set(key, (g = { id: '?', name: 'Không rõ ID (adapter không in ID)', text: '', count: 0, last: '' }));
+      g.count++;
+      g.last = s;
+      this.frames++;
+      return;
+    }
     const f = parseFrameLine(line);
     if (!f) {
-      const k = line.trim().toUpperCase();
-      this.other.set(k, (this.other.get(k) || 0) + 1);
+      this.other.set(s, (this.other.get(s) || 0) + 1);
+      return;
+    }
+    if (!this.accept(f.idNum)) {
+      this.skipped++;
       return;
     }
     this.frames++;
@@ -136,7 +169,7 @@ export class BusStats {
     const other = [...this.other].map(([k, n]) => `  ${k} ×${n}`);
     return [
       header,
-      `Tổng ${this.frames} gói trong ${durationS.toFixed(1)} s (${(this.frames / Math.max(0.001, durationS)).toFixed(1)} gói/s), ${this.groups.size} nhóm`,
+      `Tổng ${this.frames} gói trong ${durationS.toFixed(1)} s (${(this.frames / Math.max(0.001, durationS)).toFixed(1)} gói/s), ${this.groups.size} nhóm${this.skipped ? `, lọc bỏ ${this.skipped} gói ngoài chế độ` : ''}`,
       ...rows,
       ...(other.length ? ['Dòng khác:', ...other] : []),
     ]

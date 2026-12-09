@@ -629,43 +629,64 @@ export class ObdSession extends Emitter {
   /**
    * FR-066: nghe bus thụ động. mode 'diag' = chỉ ID 7xx, 'all' = mọi gói tin.
    * onProgress(stats, elapsedS) được gọi tối đa ~4 lần/giây để UI cập nhật.
-   * Trả về { stats: BusStats, durationS, stoppedBy, error, setupErrors }.
+   * Trả về { stats: BusStats, durationS, stoppedBy, error, setupErrors, config, attempts }.
    */
   async listenBus({ mode = 'diag', durationMs = 20000, onProgress } = {}) {
     return this.exclusive(async (elm) => {
-      const filter = mode === 'all' ? ['ATCF000', 'ATCM000'] : ['ATCF700', 'ATCM700'];
-      const setup = ['ATH1', 'ATS1', 'ATCAF0', ...filter];
+      // Thang lùi cấu hình (FR-066): clone có thể trả NO DATA ngay với một số lệnh cài đặt.
+      // Không dùng ATCF/ATCM – lọc ID bằng phần mềm.
+      const LADDER = [
+        { cmds: ['ATH1', 'ATS1', 'ATCAF0'], headers: true },
+        { cmds: ['ATH1', 'ATS1', 'ATCAF1'], headers: true },
+        { cmds: ['ATH1', 'ATS0', 'ATCAF1'], headers: true },
+        { cmds: ['ATH0', 'ATS0', 'ATCAF1'], headers: false },
+      ];
+      const accept = mode === 'all' ? () => true : (id) => id >= 0x700 && id <= 0x7ff;
       const restore = ['ATAR', 'ATCAF1', 'ATS0', 'ATH0'];
-      const stats = new BusStats();
+      const why = { time: 'hết giờ', adapter: 'adapter tự dừng', abort: 'mất kết nối', error: 'lỗi ghi' };
+      const attempts = [];
       const setupErrors = [];
       this.addLog('info', `● Nghe bus (${mode === 'all' ? 'tất cả' : 'chẩn đoán 7xx'}) ${Math.round(durationMs / 1000)} s – không gửi gì lên bus xe`);
+      const tStart = performance.now();
       let res = null;
+      let stats = null;
+      let config = null;
       try {
-        for (const c of setup) {
-          const r = await elm.send(c, { timeout: 2000 });
-          if (!r.ok) setupErrors.push(`${c}: ${r.error}`);
+        for (const step of LADDER) {
+          const left = durationMs - (performance.now() - tStart);
+          if (left < 1000 && res) break;
+          config = step.cmds.join(' ');
+          stats = new BusStats(accept, step.headers);
+          for (const c of ['ATAR', ...step.cmds]) {
+            const r = await elm.send(c, { timeout: 2000 });
+            if (!r.ok) setupErrors.push(`${c}: ${r.error}`);
+          }
+          const t0 = performance.now();
+          let lastEmit = 0;
+          const st = stats;
+          res = await elm.monitor('ATMA', {
+            durationMs: Math.max(1000, left),
+            onLine: (line) => {
+              st.add(line);
+              const now = performance.now();
+              if (onProgress && now - lastEmit > 250) {
+                lastEmit = now;
+                onProgress(st, (now - t0) / 1000);
+              }
+            },
+          });
+          const early = res.stoppedBy === 'adapter' && res.ms < 1500 && stats.frames === 0;
+          attempts.push({ config, ms: res.ms, stoppedBy: res.stoppedBy, frames: stats.frames, other: [...stats.other.keys()], early });
+          this.addLog(early ? 'err' : 'info', `● Nghe bus [${config}]: ${stats.frames} gói / ${(res.ms / 1000).toFixed(1)} s, dừng do ${why[res.stoppedBy] || res.stoppedBy}${stats.other.size ? ` (${[...stats.other.keys()].join(', ')})` : ''}`);
+          if (!early || res.stoppedBy === 'abort') break;
         }
-        const t0 = performance.now();
-        let lastEmit = 0;
-        res = await elm.monitor('ATMA', {
-          durationMs,
-          onLine: (line) => {
-            stats.add(line);
-            const now = performance.now();
-            if (onProgress && now - lastEmit > 250) {
-              lastEmit = now;
-              onProgress(stats, (now - t0) / 1000);
-            }
-          },
-        });
       } finally {
         // Luôn trả adapter về cài đặt thường để vòng đọc chạy tiếp đúng.
         if (this.elm === elm) for (const c of restore) await elm.send(c, { timeout: 2000 });
       }
       const durationS = res.ms / 1000;
-      const why = { time: 'hết giờ', adapter: 'adapter tự dừng', abort: 'mất kết nối', error: 'lỗi ghi' }[res.stoppedBy] || res.stoppedBy;
-      this.addLog(res.ok ? 'info' : 'err', `● Nghe bus xong: ${stats.frames} gói / ${durationS.toFixed(1)} s, ${stats.groups.size} nhóm, dừng do ${why}${res.error ? ` (${res.error})` : ''}`);
-      return { stats, durationS, stoppedBy: res.stoppedBy, error: res.error, setupErrors };
+      this.addLog(res.ok ? 'info' : 'err', `● Nghe bus xong: ${stats.frames} gói, ${stats.groups.size} nhóm, cấu hình ${config}${res.error ? ` (${res.error})` : ''}`);
+      return { stats, durationS, stoppedBy: res.stoppedBy, error: res.error, setupErrors, config, attempts };
     });
   }
 

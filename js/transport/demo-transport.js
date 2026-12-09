@@ -122,6 +122,7 @@ export class DemoTransport extends Transport {
   #busy = false;
 
   #mon = null; // timer khi đang ATMA (FR-066)
+  cloneQuirk = false; // true: giả lập lỗi clone khi nghe bus (FR-066), bật bằng ?demo&clone
 
   #reset() {
     this.#stopMonitor();
@@ -162,7 +163,8 @@ export class DemoTransport extends Transport {
       for (const [id, bytes] of frames) {
         if ((id & st.cm) !== (st.cf & st.cm)) continue;
         let data = bytes;
-        if (st.caf && bytes[0] < 0x10) data = bytes.slice(1, 1 + bytes[0]); // CAF bật: bỏ PCI + đệm
+        // CAF bật: bỏ byte đệm; khi không in ID thì bỏ cả byte PCI (giống ELM327 thật).
+        if (st.caf && bytes[0] < 0x10) data = st.headers ? bytes.slice(0, 1 + bytes[0]) : bytes.slice(1, 1 + bytes[0]);
         const parts = data.map(hex2);
         if (st.headers) parts.unshift(id.toString(16).toUpperCase().padStart(3, '0'));
         out += parts.join(sep) + eol;
@@ -246,6 +248,11 @@ export class DemoTransport extends Transport {
     let delay = 18 + Math.random() * 22; // giống độ trễ BLE thực tế
     let body;
 
+    if (cmd === 'ATMA' && this.cloneQuirk && !st.caf) {
+      // Giả lập clone "v2.1" thật (thử xe 2026-12-09): ATMA kèm ATCAF0 → NO DATA sau ~200 ms.
+      setTimeout(() => this.#emitChunked((st.echo ? rawCmd + '\r' : '') + 'NO DATA' + eol + eol + '>'), 200);
+      return;
+    }
     if (cmd === 'ATMA') {
       // Không có '>' cho tới khi bị dừng.
       if (st.echo) setTimeout(() => this.#emitChunked(rawCmd + '\r'), 10);

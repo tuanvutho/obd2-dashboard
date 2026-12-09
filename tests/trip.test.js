@@ -223,6 +223,25 @@ test('BusStats gom theo ID + PID, đếm dòng lạ', () => {
   near(top.rate, 1, 1e-9);
 });
 
+test('Tách dòng không dấu cách (ATS0), ID 11 bit', () => {
+  const f = parseFrameLine('7E803410578');
+  eq(f.id, '7E8');
+  eq(f.bytes.join(','), '3,65,5,120');
+});
+test('BusStats lọc ID bằng phần mềm (chế độ 7xx)', () => {
+  const s = new BusStats((id) => id >= 0x700);
+  ['1A0 00 01', '7E8 03 41 05 78'].forEach((l) => s.add(l));
+  eq(s.frames, 1);
+  eq(s.skipped, 1);
+});
+test('BusStats không ID (ATH0) gom theo 2 byte đầu', () => {
+  const s = new BusStats(() => true, false);
+  ['41 05 78', '41 05 79', '41 0C 1A F8', 'NO DATA'].forEach((l) => s.add(l));
+  eq(s.frames, 3);
+  eq(s.groups.size, 2);
+  eq(s.other.get('NO DATA'), 1);
+});
+
 // ---------------------------------------------------------------- hiển thị
 
 const out = document.getElementById('out');
