@@ -2,12 +2,23 @@
 import { STATE_TEXT } from '../obd/obd-session.js';
 import { PIDS, PID_BY_NUM, hex2 } from '../obd/pids.js';
 
+const rawLine = (r) =>
+  `${new Date(r.t).toLocaleTimeString('vi-VN')}  ${r.cmd} → ${r.text}${r.ms != null ? `  (${r.ms.toFixed(0)} ms)` : ''}`;
+
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export class Diagnostics {
   #timer = null;
   #logSeq = -1;
   #busText = '';
+  #raw = []; // FR-064: kết quả lệnh gõ tay, 20 lệnh gần nhất
+
+  #renderRaw() {
+    this.$('rawBox').hidden = !this.#raw.length;
+    this.$('rawOut').innerHTML = this.#raw
+      .map((r) => `<div class="${r.bad ? 'l-err' : 'l-rx'}">${esc(rawLine(r))}</div>`)
+      .join('');
+  }
 
   constructor(root, session, toast) {
     this.root = root;
@@ -35,11 +46,34 @@ export class Diagnostics {
       e.preventDefault();
       const cmd = $('rawCmd').value.trim().toUpperCase();
       if (!cmd) return;
+      $('rawCmd').value = '';
+      const item = { t: Date.now(), cmd, text: '…đang chờ', ms: null, bad: false };
+      this.#raw.push(item);
+      if (this.#raw.length > 20) this.#raw.shift();
+      this.#renderRaw();
       try {
-        await session.sendRaw(cmd);
+        const r = await session.sendRaw(cmd);
+        item.text = r.ok ? r.lines.join(' | ') || '(trống)' : r.error + (r.lines.length ? ' · ' + r.lines.join(' | ') : '');
+        item.ms = r.ms;
+        item.bad = !r.ok;
       } catch (err) {
+        item.text = err.message;
+        item.bad = true;
         this.toast(err.message);
       }
+      this.#renderRaw();
+    });
+    $('btnRawCopy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(this.#raw.map(rawLine).join('\n'));
+        this.toast('Đã sao chép kết quả lệnh');
+      } catch {
+        this.toast('Không sao chép được (trình duyệt chặn clipboard)');
+      }
+    });
+    $('btnRawClear').addEventListener('click', () => {
+      this.#raw = [];
+      this.#renderRaw();
     });
     $('btnBusListen').addEventListener('click', () => this.#listenBus());
     $('btnBusCopy').addEventListener('click', async () => {

@@ -106,7 +106,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
   - **Chẩn đoán** – chỉ gói tin ID `7xx` (`ATCF 700` + `ATCM 700`): thấy thiết bị khác (vd HUD) hỏi gì và ECU trả lời gì.
   - **Tất cả** – mọi gói tin (`ATCF 000` + `ATCM 000`): xem cổng OBD có thấy dữ liệu xe tự phát (ID riêng của hãng) hay không.
   Trong lúc nghe bật `ATH1` (hiện ID), `ATS1`, `ATCAF0` (in đủ 8 byte thô); xong gửi `ATAR`, `ATCAF1`, `ATS0`, `ATH0`. Dừng nghe bằng một ký tự không phải CR (CR sẽ lặp lại lệnh). Kết quả gom theo ID (và theo dịch vụ + PID với gói chẩn đoán một frame): số lần, lần/giây, dữ liệu gần nhất, giải nghĩa ("Hỏi 0105 – Nước mát" / "Trả 0105 – Nước mát = 80 °C"). Báo tổng số gói, gói/giây, lý do dừng (hết giờ / adapter tự dừng vd `BUFFER FULL`), dòng lỗi. Có nút sao chép kết quả dạng chữ. Log chỉ ghi lệnh và tóm tắt, không ghi từng gói. Demo giả lập một HUD hỏi định kỳ và vài gói tin tự phát.
-- **FR-064** Gửi lệnh thô bằng tay; đọc lại danh sách PID hỗ trợ; nút giả lập rớt kết nối (chỉ ở demo).
+- **FR-064** Gửi lệnh thô bằng tay; đọc lại danh sách PID hỗ trợ; nút giả lập rớt kết nối (chỉ ở demo). Kết quả lệnh gõ tay hiện ngay dưới ô gửi (lệnh → phản hồi / lỗi, ms), giữ 20 lệnh gần nhất, có nút sao chép – không phải dò trong log đang chạy liên tục.
 
 ### Triển khai
 

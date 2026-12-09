@@ -100,6 +100,15 @@
         <input id="rawCmd" placeholder="Gửi lệnh thô, vd ATDP, 010C, ATRV" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <button type="submit">Gửi</button>
       </form>
+      <div id="rawBox" class="raw-box" hidden>
+        <div class="diag-row">
+          <strong>Kết quả lệnh gõ tay</strong>
+          <span class="spacer"></span>
+          <button id="btnRawCopy">Sao chép</button>
+          <button id="btnRawClear">Xoá</button>
+        </div>
+        <div id="rawOut" class="log raw-out"></div>
+      </div>
 
       <div class="diag-row">
         <strong>Log</strong>

@@ -405,6 +405,8 @@ table.lat { width: 100%; border-collapse: collapse; font-size: 13px; margin-top:
 table.lat th, table.lat td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 table.lat td:first-child { font-family: ui-monospace, Consolas, monospace; }
 table.lat tr.bad td { color: #ff8a9e; }
+.raw-box { display: flex; flex-direction: column; gap: 6px; }
+.raw-out { max-height: 220px; }
 .bus-ctl { margin-top: 8px; }
 .bus-ctl select { width: auto; }
 #busOut ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
