@@ -51,6 +51,7 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T31 Nhận xét ATIB 15: phản hồi khác `OK` chuẩn → clone (FR-063)
 - [x] T32 Thử lại trên xe với clone v2.1: đọc được RPM/tốc độ/nước mát/bướm ga/điện áp, maxPids = 3, ~135 ms/lệnh, không timeout (log 05:32 UTC)
 - [x] T33 NO DATA không loại PID mà bitmask xác nhận hỗ trợ (FR-024)
+- [x] T35 Thang tốc độ mặc định 0–200, tự chuyển cấu hình cũ max 220 → 200 (FR-042) – `js/obd/pids.js`, `js/core/storage.js`
 - [ ] T34 Làm rõ phản hồi "lạ" trong log (`41100161` MAF, `410578`, `41046A`… dù app không hỏi) – nghi có thiết bị OBD khác cùng hỏi trên bus
 
 ## Kiểm thử chấp nhận
@@ -64,6 +65,7 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 ## Việc tiếp theo (ứng viên cho spec mới)
 
 - [~] 002 – Trip computer: quãng đường, nhiên liệu, lịch sử chuyến → `specs/002-trip-computer/` (xong code + demo, chờ thử xe thật)
+- [x] Kiểu mặt đồng hồ – 2026-12-09 người dùng chọn "Thể thao" (giao diện hiện tại), không làm tuỳ chọn theme; bản xem trước giữ ở `preview/themes.html`
 - [ ] 003 – Đọc / xoá mã lỗi (Mode 03/04) – cần mục rủi ro theo constitution 4.1
 - [ ] 004 – Ghi log chi tiết + đồ thị theo thời gian
 - [ ] (để sau, khi tính năng ổn định) – App native: ưu tiên Android bọc bằng Capacitor (ghi chuyến nền, tự kết nối khi lên xe); iOS cần Apple Developer 99 USD/năm. Cần sửa constitution (bước build riêng cho thư mục app). Ghi nhận 2026-12-09.

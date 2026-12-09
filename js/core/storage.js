@@ -133,6 +133,8 @@ function sanitizeWidget(w) {
     warnLow: 'warnLow' in w ? numOrNull(w.warnLow) : base.warnLow,
     decimals: Math.max(0, Math.min(3, Math.round(num(w.decimals, base.decimals)))),
   };
+  // FR-042: thang tốc độ mặc định cũ 0–220 → 0–200 (chỉ đổi khi người dùng chưa tự sửa max).
+  if (out.pid === 'speed' && out.max === 220) out.max = 200;
   if (out.max <= out.min) out.max = out.min + 1;
   return out;
 }

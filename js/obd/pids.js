@@ -14,7 +14,7 @@ export const PIDS = {
   speed: {
     kind: 'obd', pid: 0x0d, bytes: 1, fast: true,
     name: 'Tốc độ', short: 'Tốc độ', unit: 'km/h',
-    min: 0, max: 220, warnHigh: 120, decimals: 0, color: '#7cf29a',
+    min: 0, max: 200, warnHigh: 120, decimals: 0, color: '#7cf29a',
     f: (a) => a,
   },
   coolant: {
