@@ -1,0 +1,14 @@
+{
+  "name": "OBD2 Dashboard",
+  "short_name": "OBD2",
+  "description": "Dashboard OBD2 tùy biến qua Web Bluetooth (ELM327 / vLinker)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

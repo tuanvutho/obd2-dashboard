@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>OBD2 Dashboard</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header id="topbar">
+    <button id="btnStatus" class="status" title="Kết nối">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Chưa kết nối</span>
+    </button>
+    <nav id="pageTabs" class="tabs"></nav>
+    <div class="actions">
+      <button id="btnEdit" title="Sửa dashboard">✎</button>
+      <button id="btnDiag" title="Chẩn đoán">⚕</button>
+      <button id="btnSettings" title="Cài đặt">⚙</button>
+      <button id="btnFull" title="Toàn màn hình">⛶</button>
+    </div>
+  </header>
+
+  <div id="editBar" hidden>
+    <button id="btnAddWidget">＋ Đồng hồ</button>
+    <button id="btnAddPage">＋ Trang</button>
+    <button id="btnRenamePage">Đổi tên trang</button>
+    <button id="btnMovePage">Chuyển trang ◀</button>
+    <button id="btnDelPage" class="danger">Xoá trang</button>
+    <span class="spacer"></span>
+    <button id="btnEditDone" class="primary">Xong</button>
+  </div>
+
+  <main id="dash">
+    <div id="grid"></div>
+    <div id="pageDots"></div>
+  </main>
+
+  <!-- Màn hình chẩn đoán -->
+  <section id="diag" hidden>
+    <header class="diag-head">
+      <h2>Chẩn đoán</h2>
+      <span class="spacer"></span>
+      <button id="btnDiagClose" class="primary">Đóng</button>
+    </header>
+    <div class="diag-body">
+      <div class="cards" id="diagCards"></div>
+
+      <div class="diag-row">
+        <button id="btnIdentify">Nhận diện adapter</button>
+        <button id="btnRescan">Đọc lại PID hỗ trợ</button>
+        <button id="btnSimDrop" hidden>Giả lập rớt kết nối</button>
+      </div>
+      <div id="identifyOut" class="identify" hidden></div>
+
+      <details open>
+        <summary>Độ trễ theo lệnh</summary>
+        <table class="lat">
+          <thead><tr><th>Lệnh</th><th>Gần nhất</th><th>TB</th><th>Min</th><th>Max</th><th>Số lần</th><th>Lỗi</th></tr></thead>
+          <tbody id="latBody"></tbody>
+        </table>
+      </details>
+
+      <details>
+        <summary>PID xe hỗ trợ</summary>
+        <div id="supportedOut" class="supported"></div>
+      </details>
+
+      <form id="rawForm" class="diag-row">
+        <input id="rawCmd" placeholder="Gửi lệnh thô, vd ATDP, 010C, ATRV" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="submit">Gửi</button>
+      </form>
+
+      <div class="diag-row">
+        <strong>Log</strong>
+        <label class="chk"><input type="checkbox" id="logPause"> Tạm dừng</label>
+        <label class="chk"><input type="checkbox" id="logErrOnly"> Chỉ lỗi</label>
+        <span class="spacer"></span>
+        <button id="btnLogCopy">Sao chép</button>
+        <button id="btnLogClear">Xoá</button>
+      </div>
+      <div id="logView" class="log"></div>
+    </div>
+  </section>
+
+  <!-- Hộp thoại kết nối -->
+  <dialog id="connectDlg">
+    <form method="dialog" class="dlg">
+      <h3>Kết nối adapter</h3>
+      <div id="connectWarn" class="warn" hidden></div>
+      <button type="button" id="btnBle" class="big">Bluetooth LE (Web Bluetooth)</button>
+      <button type="button" id="btnBleLast" class="big" hidden></button>
+      <button type="button" id="btnSerial" class="big" hidden>Bluetooth thường / USB (Web Serial – thử nghiệm)</button>
+      <button type="button" id="btnDemo" class="big">Chế độ demo (dữ liệu giả)</button>
+      <button type="button" id="btnDisconnect" class="big danger" hidden>Ngắt kết nối</button>
+      <p class="hint">
+        vLinker MC+: trên Android Chrome hãy chọn kênh BLE (thường tên <b>vLinker MC-IOS</b>);
+        kênh "vLinker MC-Android" là Bluetooth thường (SPP), Web Bluetooth không dùng được.
+      </p>
+      <div class="dlg-actions"><button value="cancel">Đóng</button></div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại sửa đồng hồ -->
+  <dialog id="widgetDlg">
+    <form method="dialog" class="dlg" id="widgetForm">
+      <h3 id="widgetDlgTitle">Đồng hồ</h3>
+      <label>Thông số <select name="pid"></select></label>
+      <div class="two">
+        <label>Kiểu <select name="type"></select></label>
+        <label>Kích thước <select name="size"></select></label>
+      </div>
+      <label>Nhãn (để trống = mặc định) <input name="label" maxlength="40"></label>
+      <div class="two">
+        <label>Màu <input type="color" name="color"></label>
+        <label>Số lẻ <input type="number" name="decimals" min="0" max="3" step="1"></label>
+      </div>
+      <div class="swatches" id="swatches"></div>
+      <div class="two">
+        <label>Min <input type="number" name="min" step="any" required></label>
+        <label>Max <input type="number" name="max" step="any" required></label>
+      </div>
+      <div class="two">
+        <label>Cảnh báo khi ≥ <input type="number" name="warnHigh" step="any" placeholder="(tắt)"></label>
+        <label>Cảnh báo khi ≤ <input type="number" name="warnLow" step="any" placeholder="(tắt)"></label>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" id="widgetDelete" class="danger">Xoá</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Huỷ</button>
+        <button value="save" class="primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại cài đặt -->
+  <dialog id="settingsDlg">
+    <form method="dialog" class="dlg" id="settingsForm">
+      <h3>Cài đặt</h3>
+      <fieldset>
+        <legend>Hiển thị</legend>
+        <label class="chk"><input type="checkbox" name="mirror"> Chế độ gương HUD (đặt điện thoại dưới kính lái)</label>
+        <label class="chk"><input type="checkbox" name="wakeLock"> Giữ màn hình luôn sáng</label>
+        <label class="chk"><input type="checkbox" name="autoHideBar"> Tự ẩn thanh trên (chạm màn hình để hiện)</label>
+        <label>Độ mượt kim (ms, 0 = tắt) <input type="number" name="smoothingMs" min="0" max="1000" step="10"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Đọc dữ liệu</legend>
+        <label>Chu kỳ PID chậm (ms) <input type="number" name="slowIntervalMs" min="100" max="10000" step="100"></label>
+        <label class="chk"><input type="checkbox" name="multiPid"> Gộp nhiều PID / lệnh (chỉ xe CAN)</label>
+        <label class="chk"><input type="checkbox" name="respCount"> Thêm hậu tố số phản hồi (vd 010C1)</label>
+        <label class="chk"><input type="checkbox" name="autoReconnect"> Tự kết nối lại khi rớt</label>
+      </fieldset>
+      <fieldset>
+        <legend>Bluetooth LE</legend>
+        <label>UUID service tùy chỉnh (cách nhau bởi dấu phẩy)
+          <input name="customUuids" placeholder="vd: fff0, 0000ae30-0000-1000-8000-00805f9b34fb" spellcheck="false" autocapitalize="off">
+        </label>
+        <div class="two">
+          <label>Kiểu ghi
+            <select name="writeMode">
+              <option value="auto">Tự động</option>
+              <option value="without">Không chờ phản hồi</option>
+              <option value="with">Có phản hồi</option>
+            </select>
+          </label>
+          <label>Byte mỗi lần ghi <input type="number" name="chunkSize" min="1" max="512" step="1"></label>
+        </div>
+        <p class="hint">Đổi UUID / kiểu ghi có hiệu lực ở lần chọn thiết bị tiếp theo.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Cấu hình</legend>
+        <div class="diag-row">
+          <button type="button" id="btnExport">Xuất JSON</button>
+          <button type="button" id="btnImport">Nhập JSON</button>
+          <button type="button" id="btnReset" class="danger">Khôi phục mặc định</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+      </fieldset>
+      <div class="dlg-actions">
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Huỷ</button>
+        <button value="save" class="primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

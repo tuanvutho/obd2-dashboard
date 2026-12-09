@@ -1,0 +1,158 @@
+// Màn hình chẩn đoán: trạng thái, tốc độ đọc, độ trễ, log thô, nhận diện adapter, gửi lệnh tay.
+import { STATE_TEXT } from '../obd/obd-session.js';
+import { PIDS, PID_BY_NUM, hex2 } from '../obd/pids.js';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+export class Diagnostics {
+  #timer = null;
+  #logSeq = -1;
+
+  constructor(root, session, toast) {
+    this.root = root;
+    this.session = session;
+    this.toast = toast;
+    const $ = (id) => root.querySelector('#' + id);
+    this.$ = $;
+
+    $('btnIdentify').addEventListener('click', () => this.#identify());
+    $('btnRescan').addEventListener('click', async () => {
+      try {
+        await session.rescanSupported();
+        this.toast('Đã đọc lại danh sách PID hỗ trợ');
+        this.#renderSupported();
+      } catch (e) {
+        this.toast('Lỗi: ' + e.message);
+      }
+    });
+    $('btnSimDrop').addEventListener('click', () => session.transport?.simulateDrop?.());
+    $('rawForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cmd = $('rawCmd').value.trim().toUpperCase();
+      if (!cmd) return;
+      try {
+        await session.sendRaw(cmd);
+      } catch (err) {
+        this.toast(err.message);
+      }
+    });
+    $('logPause').addEventListener('change', (e) => (session.logPaused = e.target.checked));
+    $('logErrOnly').addEventListener('change', () => {
+      this.#logSeq = -1;
+      this.#renderLog();
+    });
+    $('btnLogClear').addEventListener('click', () => session.clearLog());
+    $('btnLogCopy').addEventListener('click', async () => {
+      const text = session.log.map((l) => `${new Date(l.t).toISOString().slice(11, 23)} ${l.dir.toUpperCase().padEnd(4)} ${l.text}${l.ms ? ` (${l.ms.toFixed(0)} ms)` : ''}`).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        this.toast('Đã sao chép log');
+      } catch {
+        this.toast('Không sao chép được (trình duyệt chặn clipboard)');
+      }
+    });
+  }
+
+  open() {
+    this.root.hidden = false;
+    this.#logSeq = -1;
+    this.refresh();
+    this.#renderSupported();
+    clearInterval(this.#timer);
+    this.#timer = setInterval(() => this.refresh(), 500);
+  }
+
+  close() {
+    this.root.hidden = true;
+    clearInterval(this.#timer);
+  }
+
+  refresh() {
+    const s = this.session;
+    const st = s.stats;
+    const inf = s.info;
+    const tInfo = s.transport?.info?.() || {};
+    const yesNo = (b) => (b ? 'Có' : 'Không');
+    const uptime = st.connectedAt && s.transport ? Math.round((Date.now() - st.connectedAt) / 1000) + ' s' : '–';
+    const cards = [
+      ['Trạng thái', `${STATE_TEXT[s.state] || s.state}`, s.stateDetail],
+      ['Kết nối', tInfo.name || '–', tInfo.detail || ''],
+      ['Adapter', inf.elmVersion || '–'],
+      ['Giao thức', inf.protocol || '–', inf.protocolNum ? `ATDPN ${inf.protocolNum} · CAN: ${yesNo(inf.isCan)}` : ''],
+      ['Tần số vòng đọc', `${st.hz.toFixed(1)} Hz`, `${st.cycles} vòng`],
+      ['Giá trị / giây', `${st.pidHz.toFixed(1)}`, `${st.cmdHz.toFixed(1)} lệnh/s`],
+      ['Độ trễ TB', `${st.avgLatency.toFixed(0)} ms`, `gần nhất ${st.lastLatency.toFixed(0)} ms`],
+      ['Gộp PID', yesNo(inf.multiPid), `Hậu tố đếm: ${yesNo(inf.respCount)}`],
+      ['Rớt kết nối', `${st.disconnects}`, `kết nối lại thành công ${st.reconnects} · thời gian ${uptime}`],
+      ['Lỗi', `${st.errors + st.timeouts}`, `timeout ${st.timeouts} · NO DATA ${st.noData}`],
+    ];
+    this.$('diagCards').innerHTML = cards
+      .map(([k, v, sub]) => `<div class="card"><small>${esc(k)}</small><b>${esc(v)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`)
+      .join('');
+
+    this.$('btnSimDrop').hidden = s.transport?.kind !== 'demo';
+
+    const rows = [...st.latency.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 30);
+    this.$('latBody').innerHTML = rows
+      .map(([cmd, l]) => `<tr><td>${esc(cmd)}</td><td>${l.last.toFixed(0)}</td><td>${l.avg.toFixed(0)}</td><td>${l.min.toFixed(0)}</td><td>${l.max.toFixed(0)}</td><td>${l.n}</td><td>${l.err}</td></tr>`)
+      .join('') || '<tr><td colspan="7">Chưa có dữ liệu</td></tr>';
+
+    this.#renderLog();
+  }
+
+  #renderSupported() {
+    const sup = this.session.info.supported;
+    const out = this.$('supportedOut');
+    if (!sup) {
+      out.textContent = 'Chưa đọc (cần kết nối tới ECU).';
+      return;
+    }
+    const nums = [...sup].sort((a, b) => a - b);
+    out.innerHTML = nums
+      .map((n) => {
+        const d = PID_BY_NUM[n];
+        return `<span class="${d ? 'known' : ''}" title="${d ? esc(d.name) : ''}">01${hex2(n)}${d ? ' · ' + esc(d.short) : ''}</span>`;
+      })
+      .join('');
+    const unsupportedKnown = Object.values(PIDS).filter((d) => this.session.unsupported.has(d.key));
+    if (unsupportedKnown.length) {
+      out.insertAdjacentHTML('beforeend', `<p class="hint">Xe không hỗ trợ: ${unsupportedKnown.map((d) => esc(d.short)).join(', ')}</p>`);
+    }
+  }
+
+  #renderLog() {
+    const s = this.session;
+    if (s.logSeq === this.#logSeq) return;
+    this.#logSeq = s.logSeq;
+    const errOnly = this.$('logErrOnly').checked;
+    const view = this.$('logView');
+    const atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 20;
+    const lines = (errOnly ? s.log.filter((l) => l.dir === 'err' || l.dir === 'info') : s.log).slice(-300);
+    view.innerHTML = lines
+      .map((l) => {
+        const time = new Date(l.t).toISOString().slice(14, 23);
+        const ms = l.ms ? ` <i>${l.ms.toFixed(0)} ms</i>` : '';
+        const arrow = l.dir === 'tx' ? '→' : l.dir === 'rx' ? '←' : l.dir === 'err' ? '✗' : '•';
+        return `<div class="l-${l.dir}"><time>${time}</time> ${arrow} ${esc(l.text)}${ms}</div>`;
+      })
+      .join('');
+    if (atBottom) view.scrollTop = view.scrollHeight;
+  }
+
+  async #identify() {
+    const out = this.$('identifyOut');
+    out.hidden = false;
+    out.innerHTML = '<p>Đang gửi ATI, AT@1, STI, STDI, ATDP, ATRV, ATIB 15…</p>';
+    try {
+      const { results, verdict } = await this.session.identify();
+      out.innerHTML =
+        '<table class="lat"><thead><tr><th>Lệnh</th><th>Ý nghĩa</th><th>Phản hồi</th><th>ms</th></tr></thead><tbody>' +
+        results.map((r) => `<tr class="${r.ok ? '' : 'bad'}"><td>${esc(r.cmd)}</td><td>${esc(r.label)}</td><td>${esc(r.text)}</td><td>${r.ms.toFixed(0)}</td></tr>`).join('') +
+        '</tbody></table><ul>' +
+        verdict.map((v) => `<li>${esc(v)}</li>`).join('') +
+        '</ul>';
+    } catch (e) {
+      out.innerHTML = `<p class="warn">${esc(e.message)}</p>`;
+    }
+  }
+}

@@ -1,0 +1,90 @@
+# Plan 001 – Kiến trúc & thiết kế kỹ thuật
+
+Phục vụ `spec.md` cùng thư mục. Tuân theo `specs/constitution.md`.
+
+## Công nghệ
+
+- HTML + CSS + ES modules thuần, không build, không dependency.
+- Đồng hồ kim: SVG (viewBox 200×200, tự co giãn); thanh & số: HTML + CSS container queries (`cqh`/`cqw`) để chữ to theo ô.
+- Animation: một vòng `requestAnimationFrame` cho cả dashboard.
+- Lưu trữ: `localStorage` key `obd2dash.config.v1`.
+- PWA: `manifest.webmanifest` + `sw.js` (mạng trước, cache sau).
+
+## Cấu trúc thư mục
+
+```
+index.html            khung trang + các <dialog>
+css/app.css           toàn bộ style
+js/main.js            nối UI ↔ phiên OBD ↔ transport; cài đặt, kết nối, wake lock, thanh trên
+js/core/events.js     Emitter, sleep, withTimeout
+js/core/storage.js    cấu hình mặc định, sanitizeConfig, load/save, SIZES
+js/transport/
+  transport.js        lớp cơ sở (hợp đồng – xem contracts/transport.md)
+  ble-transport.js    Web Bluetooth: dò service/characteristic, ghi theo phần, reconnect
+  serial-transport.js Web Serial (thử nghiệm)
+  demo-transport.js   adapter ELM327 + xe CAN ảo
+js/obd/
+  pids.js             bảng PID, công thức, PID_LENGTH, decodeSupported
+  elm327.js           hàng đợi lệnh, chờ '>', phân loại lỗi, toMessages, parseMode01
+  obd-session.js      khởi tạo, dò PID, poller, thống kê, reconnect, identify
+js/ui/
+  gauges.js           createWidget → dial / bar / number
+  dashboard.js        lưới, trang, chế độ sửa, vuốt, vòng animation
+  editor.js           hộp thoại sửa đồng hồ
+  diagnostics.js      màn hình chẩn đoán
+```
+
+Chiều phụ thuộc: `ui → obd → transport → core`. `obd` và `transport` không đụng DOM.
+
+## Luồng dữ liệu
+
+```
+Transport ──'data'(chunk)──▶ Elm327 (gom tới '>') ──kết quả──▶ ObdSession
+                                                             │ values: Map<key,{v,t}>
+Dashboard ──setActive(pids trang hiện tại)──▶ ObdSession      ▼
+Dashboard rAF ◀──────────── đọc session.values, unsupported ──┘
+```
+
+## Thiết kế chi tiết
+
+### Elm327 (FR-010…012)
+- `send(cmd, {timeout})` xếp vào chuỗi Promise → không bao giờ gửi chồng.
+- Trước khi ghi: đặt `pending`, xoá buffer. `onData` cộng dồn; gặp `>` thì trả phần trước nó.
+- Timeout → trả `{error:'TIMEOUT'}` và đặt cờ `needDrain`: lệnh kế tiếp chờ tối đa 400 ms để nuốt `>` đến muộn, tránh lệch cặp lệnh/phản hồi.
+- `interpret()`: bỏ echo, `SEARCHING...`, `BUS INIT: ...OK`; nếu không còn dòng dữ liệu mà có dòng lỗi → `ok:false, error:<tên lỗi>`.
+- `toMessages()`: dòng 3 ký tự hex = độ dài ISO-TP, dòng `N:` = frame tiếp → ghép rồi cắt theo độ dài.
+- `parseMode01()`: tìm `0x41`, rồi lặp `pid + n byte` theo `PID_LENGTH` → hỗ trợ cả phản hồi gộp.
+
+### ObdSession (FR-004, FR-013, FR-021…028)
+- Trạng thái: `idle → connecting → init → searching → ready`, nhánh `nocar`, `reconnecting`, `error`.
+- Mọi vòng lặp bất đồng bộ mang `token`; đổi token = huỷ vòng cũ (khi rớt kết nối, dừng, kết nối lại).
+- Mỗi vòng poll: PID nhanh + PID chậm đến hạn (sắp theo lâu chưa đọc nhất; giới hạn 12 nếu gộp được, 2 nếu không) → chia nhóm ≤ 6 nếu `multiPid` → đọc AT (ATRV) → `cycles++`.
+- Hậu tố `1` chỉ thêm khi `1 + Σ(1+bytes) ≤ 7`.
+- Thống kê: bộ đếm + timer 1 s tính Hz; độ trễ trung bình trượt theo từng lệnh.
+- `exclusive(fn)`: tạm dừng poller để chạy nhận diện adapter / lệnh tay mà log không lẫn.
+
+### BleTransport (FR-001…005)
+- `requestDevice({acceptAllDevices:true, optionalServices})` – clone đặt tên tùy tiện nên không lọc theo tên.
+- Dò: `getPrimaryServices()` (dự phòng: `getPrimaryService(uuid)` từng cái) → sắp theo thứ tự ưu tiên → trong mỗi service tìm cặp đã biết, nếu không thì cặp notify + write đầu tiên.
+- Kiểu ghi `auto`: dùng write-without-response nếu có, lỗi thì chuyển sang có phản hồi và nhớ lại.
+- Kết nối lại: `watchAdvertisements()` (chờ ≤ 6 s) rồi `gatt.connect()` trên cùng đối tượng device.
+
+### Dashboard (FR-030…041)
+- Ô lưới vuông: `cell = min(W/≈100px, (H − gap)/hàng)`, hàng = 4 khi ngang, 8 khi dọc; `cols = floor(W / cell)` (tối thiểu 4); span của đồng hồ bị giới hạn bởi `cols`.
+- Nội suy: `disp += (target − disp)·(1 − e^(−dt/τ))`; cảnh báo xét theo giá trị thật, không theo giá trị đang nội suy.
+- Thanh trên: `#dash` dịch `top` theo trạng thái hiện/ẩn của thanh; ResizeObserver tính lại lưới.
+
+## Đánh đổi đã chọn
+
+| Vấn đề | Chọn | Lý do |
+|---|---|---|
+| Canvas hay SVG cho kim | SVG | Co giãn miễn phí, mỗi khung chỉ đổi 1 thuộc tính `transform` |
+| Demo giả lập giá trị hay giả lập adapter | Giả lập adapter | Kiểm thử được parser, gộp PID, nhiều frame, reconnect (constitution 5.1) |
+| Lọc thiết bị BLE theo tên | Không lọc | Tên clone rất lung tung |
+| Framework UI | Không dùng | Constitution 3.1; app nhỏ |
+
+## Rủi ro
+
+- Một số clone không hiểu gộp PID hay hậu tố → đã có cơ chế tự tắt (FR-025/026).
+- `getDevices()` / `watchAdvertisements()` có thể không có trên Android / Bluefy → khi đó chỉ kết nối lại được trong phiên, sau khi tải lại trang phải chọn lại thiết bị.
+- Kênh SPP của vLinker MC+ không dùng được qua Web Bluetooth → dùng kênh BLE.

@@ -1,0 +1,49 @@
+# Tasks 001
+
+Ký hiệu: `[x]` xong · `[ ]` chưa · `[~]` xong code, chưa kiểm trên thiết bị thật. Mỗi task ghi FR liên quan.
+
+## Giai đoạn 1 – Demo + dashboard tùy biến
+
+- [x] T01 Emitter, sleep, withTimeout – `js/core/events.js`
+- [x] T02 Bảng PID + công thức + bitmask hỗ trợ (FR-020, FR-023) – `js/obd/pids.js`
+- [x] T03 Cấu hình mặc định, sanitize, load/save có try/catch (FR-034) – `js/core/storage.js`
+- [x] T04 Demo transport giả lập ELM327 + xe CAN, phản hồi nhiều frame, cắt gói 20 byte (FR-050) – `js/transport/demo-transport.js`
+- [x] T05 Đồng hồ kim / thanh / số, vùng cảnh báo (FR-030, FR-036) – `js/ui/gauges.js`
+- [x] T06 Lưới tự co giãn, nhiều trang, vuốt, chế độ sửa, sắp xếp, nội suy (FR-031…033, FR-035, FR-037, FR-040) – `js/ui/dashboard.js`
+- [x] T07 Hộp thoại sửa đồng hồ (FR-031) – `js/ui/editor.js`
+- [x] T08 Gương HUD, Wake Lock, thanh trên tự ẩn, toàn màn hình (FR-038, FR-039, FR-041) – `js/main.js`, `css/app.css`
+- [x] T09 Xuất / nhập / khôi phục cấu hình (FR-034)
+- [x] T10 Mở demo bằng `?demo` (FR-051)
+
+## Giai đoạn 2 – Web Bluetooth + ELM327 + chẩn đoán
+
+- [x] T11 Hợp đồng transport (FR-006) – `js/transport/transport.js`, `contracts/transport.md`
+- [~] T12 BLE: optionalServices, UUID tùy chỉnh, tự dò characteristic, ghi theo phần, kiểu ghi auto (FR-001…003)
+- [~] T13 BLE: kết nối lại bằng watchAdvertisements + getDevices (FR-004, FR-005)
+- [~] T14 Web Serial thử nghiệm (FR-007)
+- [x] T15 Elm327: hàng đợi, chờ `>`, drain sau timeout, phân loại lỗi, tách nhiều frame (FR-010…012, FR-027)
+- [x] T16 ObdSession: khởi tạo, chờ ECU, dò PID hỗ trợ, poller nhanh/chậm, chỉ trang hiện tại (FR-013, FR-021…024)
+- [x] T17 Gộp PID + hậu tố số phản hồi, tự tắt khi lỗi (FR-025, FR-026)
+- [x] T18 Dò lại ECU sau 10 lỗi liên tiếp (FR-028)
+- [x] T19 Tự kết nối lại với lùi dần + đếm rớt (FR-004, FR-062)
+- [x] T20 Màn hình chẩn đoán: thẻ số liệu, bảng độ trễ, log, lệnh tay, PID hỗ trợ (FR-060…062, FR-064)
+- [~] T21 Nhận diện adapter ATI / AT@1 / STI / STDI / ATIB 15 (FR-063) – cần đối chiếu với adapter thật
+
+## Giai đoạn 3 – Chạy & triển khai
+
+- [x] T22 PWA manifest, icon, service worker (FR-071)
+- [x] T23 README: chạy local, deploy GitHub Pages, mở trên Android / Bluefy (FR-070)
+
+## Kiểm thử chấp nhận
+
+- [x] AC-01, AC-02, AC-03, AC-04, AC-05 – đã chạy trong trình duyệt (demo) ngày 2026-12-09
+- [ ] AC-06 ELM327 clone BLE trên xe thật
+- [ ] AC-07 vLinker MC+ (BLE)
+- [ ] AC-08 Tự kết nối lại khi tắt/bật adapter thật
+- [ ] AC-09 Bluefy trên iPad
+
+## Việc tiếp theo (ứng viên cho spec mới)
+
+- [ ] 002 – Đọc / xoá mã lỗi (Mode 03/04) – cần mục rủi ro theo constitution 4.1
+- [ ] 003 – Ghi log hành trình + đồ thị
+- [ ] 004 – PID tính toán (mức tiêu hao nhiên liệu từ MAF + tốc độ)

@@ -1,0 +1,576 @@
+// Phiên OBD: khởi tạo ELM327, dò PID hỗ trợ, vòng đọc (poller), thống kê, tự kết nối lại.
+// Không đụng tới DOM → có thể port sang native, UI chỉ lắng nghe sự kiện và đọc `values`.
+import { Emitter, sleep } from '../core/events.js';
+import { Elm327, parseMode01 } from './elm327.js';
+import { PIDS, hex2, decodeSupported } from './pids.js';
+
+export const STATE_TEXT = {
+  idle: 'Chưa kết nối',
+  connecting: 'Đang kết nối…',
+  init: 'Khởi tạo ELM327…',
+  searching: 'Đang dò giao thức…',
+  nocar: 'Adapter OK, chưa thấy ECU',
+  ready: 'Đã kết nối',
+  reconnecting: 'Mất kết nối – đang thử lại…',
+  error: 'Lỗi',
+};
+
+const MAX_PIDS_PER_REQ = 6;
+
+function freshInfo() {
+  return {
+    elmVersion: '',
+    protocol: '',
+    protocolNum: '',
+    isCan: false,
+    supported: null, // Set<number> | null (chưa biết)
+    multiPid: false,
+    respCount: false,
+  };
+}
+
+function freshStats() {
+  return {
+    cycles: 0,
+    cmds: 0,
+    pidReads: 0,
+    errors: 0,
+    timeouts: 0,
+    noData: 0,
+    disconnects: 0,
+    reconnects: 0,
+    hz: 0,
+    pidHz: 0,
+    cmdHz: 0,
+    avgLatency: 0,
+    lastLatency: 0,
+    latency: new Map(), // cmd → { last, avg, min, max, n }
+    connectedAt: 0,
+  };
+}
+
+export class ObdSession extends Emitter {
+  transport = null;
+  elm = null;
+  state = 'idle';
+  stateDetail = '';
+  values = new Map(); // key → { v, t }
+  unsupported = new Set(); // key các thông số xe không hỗ trợ
+  active = new Set(); // key các thông số đang hiển thị
+  info = freshInfo();
+  stats = freshStats();
+  log = [];
+  logSeq = 0;
+  logPaused = false;
+
+  #loopToken = 0;
+  #reconnToken = 0;
+  #userStop = true;
+  #paused = 0;
+  #cycleBusy = false;
+  #offs = [];
+  #lastRead = new Map();
+  #noDataCount = new Map();
+  #multiFail = 0;
+  #consecFail = 0;
+  #rateTimer = null;
+  #rateSnap = { cycles: 0, pidReads: 0, cmds: 0, t: 0 };
+
+  constructor(settings) {
+    super();
+    this.settings = settings; // tham chiếu tới config.settings (thay đổi trực tiếp)
+  }
+
+  get running() {
+    return !this.#userStop;
+  }
+
+  setActive(keys) {
+    this.active = new Set(keys);
+  }
+
+  addLog(dir, text, ms) {
+    if (this.logPaused && dir !== 'err' && dir !== 'info') return;
+    this.log.push({ t: Date.now(), dir, text, ms });
+    if (this.log.length > 1500) this.log.splice(0, this.log.length - 1000);
+    this.logSeq++;
+  }
+
+  clearLog() {
+    this.log = [];
+    this.logSeq++;
+  }
+
+  #setState(state, detail = '') {
+    this.state = state;
+    this.stateDetail = detail;
+    this.addLog('info', `● ${STATE_TEXT[state] || state}${detail ? ' – ' + detail : ''}`);
+    this.emit('state', state, detail);
+  }
+
+  // ---------------------------------------------------------------- kết nối
+
+  async start(transport) {
+    await this.stop();
+    this.#userStop = false;
+    this.transport = transport;
+    this.info = freshInfo();
+    this.stats = freshStats();
+    this.values.clear();
+    this.unsupported.clear();
+    this.elm = new Elm327(transport);
+    this.elm.on('tx', (cmd) => {
+      this.stats.cmds++;
+      this.addLog('tx', cmd);
+    });
+    this.elm.on('rx', (res) => this.#onRx(res));
+    this.#offs.push(transport.on('disconnect', (e) => this.#onDisconnect(e)));
+    this.#startRateTimer();
+
+    this.#setState('connecting', transport.name);
+    try {
+      await transport.connect();
+    } catch (e) {
+      const msg = e?.message || String(e);
+      this.#setState('error', `Không kết nối được: ${msg}`);
+      await this.stop(true);
+      throw e;
+    }
+    this.stats.connectedAt = Date.now();
+    this.emit('connected', transport);
+    this.#initAndRun();
+  }
+
+  async stop(keepState = false) {
+    this.#userStop = true;
+    this.#loopToken++;
+    this.#reconnToken++;
+    clearInterval(this.#rateTimer);
+    const t = this.transport;
+    this.transport = null;
+    this.#offs.forEach((off) => off());
+    this.#offs = [];
+    this.elm?.dispose();
+    this.elm = null;
+    if (t) {
+      try {
+        await t.disconnect();
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    this.values.clear();
+    if (!keepState && this.state !== 'idle') this.#setState('idle');
+  }
+
+  #onDisconnect({ expected }) {
+    this.#loopToken++;
+    this.elm?.abort();
+    if (expected || this.#userStop) return;
+    this.stats.disconnects++;
+    this.addLog('err', `Mất kết nối (lần ${this.stats.disconnects})`);
+    if (!this.settings.autoReconnect) {
+      this.#setState('error', 'Mất kết nối');
+      return;
+    }
+    this.#reconnectLoop();
+  }
+
+  async #reconnectLoop() {
+    const token = ++this.#reconnToken;
+    for (let attempt = 1; !this.#userStop && token === this.#reconnToken; attempt++) {
+      this.#setState('reconnecting', `lần thử ${attempt}`);
+      try {
+        await this.transport.reconnect();
+        if (token !== this.#reconnToken || this.#userStop) return;
+        this.stats.reconnects++;
+        this.emit('connected', this.transport);
+        this.#initAndRun();
+        return;
+      } catch (e) {
+        this.addLog('err', `Kết nối lại thất bại: ${e?.message || e}`);
+      }
+      await sleep(Math.min(10000, 1000 * 2 ** Math.min(attempt - 1, 4)));
+    }
+  }
+
+  // ---------------------------------------------------------------- khởi tạo
+
+  async #initAndRun() {
+    const token = ++this.#loopToken;
+    this.#lastRead.clear();
+    this.#noDataCount.clear();
+    this.#multiFail = 0;
+    this.#consecFail = 0;
+    try {
+      const ok = await this.#initAdapter(token);
+      if (!ok || token !== this.#loopToken) return;
+      await this.#pollLoop(token);
+    } catch (e) {
+      if (token === this.#loopToken) {
+        console.error(e);
+        this.#setState('error', e?.message || String(e));
+      }
+    }
+  }
+
+  async #initAdapter(token) {
+    const elm = this.elm;
+    const stale = () => token !== this.#loopToken;
+    this.#setState('init');
+
+    let r = await elm.send('ATZ', { timeout: 4000 });
+    if (stale()) return false;
+    if (!r.ok) {
+      await sleep(500);
+      r = await elm.send('ATZ', { timeout: 4000 });
+      if (stale()) return false;
+    }
+    this.info.elmVersion = r.lines.find((l) => /ELM|STN|OBD|v\d/i.test(l)) || r.lines.join(' ');
+    await sleep(300); // một số clone cần nghỉ sau reset
+
+    let allFailed = !r.ok;
+    for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP0']) {
+      const x = await elm.send(c);
+      if (stale()) return false;
+      if (x.ok) allFailed = false;
+      else this.addLog('err', `${c} không thành công: ${x.error}`);
+    }
+    if (allFailed) {
+      this.#setState('error', 'Adapter không phản hồi lệnh AT (kiểm tra characteristic / chế độ ghi trong Cài đặt)');
+      return false;
+    }
+    return this.#connectEcu(token);
+  }
+
+  async #connectEcu(token) {
+    const elm = this.elm;
+    const stale = () => token !== this.#loopToken;
+    for (;;) {
+      this.#setState('searching', 'gửi 0100, có thể mất vài giây (SEARCHING...)');
+      const r = await elm.send('0100', { timeout: 15000 });
+      if (stale()) return false;
+      const bytes = r.ok ? parseMode01(r.lines).get(0x00) : null;
+      if (bytes) {
+        this.info.supported = decodeSupported(0x00, bytes);
+        break;
+      }
+      this.#setState('nocar', `${r.error || 'phản hồi lạ'} – bật chìa khoá ON/nổ máy; thử lại sau 5 s`);
+      // Vẫn đọc điện áp ắc quy khi chờ.
+      const v = await elm.send('ATRV');
+      if (v.ok) this.#setValue('vbat', PIDS.vbat.parse(v.lines.join(' ')));
+      await sleep(5000);
+      if (stale()) return false;
+    }
+
+    const dpn = await elm.send('ATDPN');
+    const dp = await elm.send('ATDP');
+    if (stale()) return false;
+    this.info.protocolNum = dpn.ok ? dpn.lines[0] : '?';
+    this.info.protocol = dp.ok ? dp.lines.join(' ') : '?';
+    const pn = this.info.protocolNum.replace(/^A/i, '').toUpperCase();
+    this.info.isCan = /^[6-9A-C]$/.test(pn);
+
+    await this.#readSupportedExtra(token);
+    if (stale()) return false;
+    this.#refreshUnsupported();
+
+    this.info.respCount = !!this.settings.respCount;
+    this.info.multiPid = !!this.settings.multiPid && this.info.isCan;
+    if (this.info.multiPid) await this.#probeMulti();
+    if (stale()) return false;
+
+    this.#setState('ready', this.info.elmVersion);
+    return true;
+  }
+
+  async #readSupportedExtra(token) {
+    const sup = this.info.supported;
+    for (const base of [0x20, 0x40]) {
+      if (!sup.has(base)) break;
+      const r = await this.elm.send('01' + hex2(base), { timeout: 3000 });
+      if (token !== this.#loopToken) return;
+      const bytes = r.ok ? parseMode01(r.lines).get(base) : null;
+      if (!bytes) break;
+      decodeSupported(base, bytes, sup);
+    }
+  }
+
+  #refreshUnsupported() {
+    this.unsupported.clear();
+    const sup = this.info.supported;
+    if (!sup) return;
+    for (const d of Object.values(PIDS)) {
+      if (d.kind === 'obd' && !sup.has(d.pid)) this.unsupported.add(d.key);
+    }
+    this.emit('support');
+  }
+
+  // Thử gộp 2 PID; nếu xe/adapter không trả đủ thì tắt chế độ gộp.
+  async #probeMulti() {
+    const cand = Object.values(PIDS).filter((d) => d.kind === 'obd' && this.info.supported.has(d.pid)).slice(0, 3);
+    if (cand.length < 2) {
+      this.info.multiPid = false;
+      return;
+    }
+    const cmd = '01' + cand.map((d) => hex2(d.pid)).join('');
+    const r = await this.elm.send(cmd, { timeout: 3000 });
+    const got = r.ok ? parseMode01(r.lines) : new Map();
+    const ok = cand.every((d) => got.has(d.pid));
+    this.info.multiPid = ok;
+    this.addLog('info', ok ? `Gộp PID: hoạt động (${cmd})` : `Gộp PID: không hỗ trợ (${r.error || 'thiếu dữ liệu'}) → đọc từng PID`);
+  }
+
+  // ---------------------------------------------------------------- vòng đọc
+
+  #isReadable(d) {
+    if (this.unsupported.has(d.key)) return false;
+    return true;
+  }
+
+  async #pollLoop(token) {
+    while (token === this.#loopToken) {
+      if (this.#paused) {
+        await sleep(50);
+        continue;
+      }
+      if (this.#consecFail >= 10) {
+        this.addLog('err', 'Lỗi liên tiếp – dò lại kết nối ECU');
+        this.#consecFail = 0;
+        const ok = await this.#connectEcu(token);
+        if (!ok) return;
+        continue;
+      }
+
+      const now = performance.now();
+      const defs = [...this.active].map((k) => PIDS[k]).filter((d) => d && this.#isReadable(d));
+      const fast = defs.filter((d) => d.fast);
+      const slowMs = Math.max(100, +this.settings.slowIntervalMs || 1000);
+      const age = (d) => now - (this.#lastRead.get(d.key) ?? -1e9);
+      let slow = defs.filter((d) => !d.fast && age(d) >= slowMs).sort((a, b) => age(b) - age(a));
+      slow = slow.slice(0, this.info.multiPid ? MAX_PIDS_PER_REQ * 2 : fast.length ? 2 : 4);
+      const batch = [...fast, ...slow];
+      if (!batch.length) {
+        await sleep(defs.length ? 30 : 200);
+        continue;
+      }
+
+      this.#cycleBusy = true;
+      const obd = batch.filter((d) => d.kind === 'obd');
+      const groups = [];
+      if (this.info.multiPid) {
+        for (let i = 0; i < obd.length; i += MAX_PIDS_PER_REQ) groups.push(obd.slice(i, i + MAX_PIDS_PER_REQ));
+      } else {
+        obd.forEach((d) => groups.push([d]));
+      }
+      for (const g of groups) {
+        if (token !== this.#loopToken) break;
+        await this.#readGroup(g);
+      }
+      for (const d of batch.filter((x) => x.kind === 'at')) {
+        if (token !== this.#loopToken) break;
+        await this.#readAt(d);
+      }
+      for (const d of batch) this.#lastRead.set(d.key, now);
+      this.#cycleBusy = false;
+      this.stats.cycles++;
+      // Nhường event loop cho UI.
+      await sleep(0);
+    }
+  }
+
+  async #readGroup(g) {
+    const frameBytes = 1 + g.reduce((s, d) => s + 1 + d.bytes, 0);
+    const useCount = this.info.respCount && frameBytes <= 7; // chỉ khi chắc chắn vừa 1 frame CAN
+    const cmd = '01' + g.map((d) => hex2(d.pid)).join('') + (useCount ? '1' : '');
+    const r = await this.elm.send(cmd, { timeout: 2000 });
+    if (!this.elm) return;
+
+    if (!r.ok) {
+      if (r.error === '?' && useCount) {
+        this.info.respCount = false;
+        this.addLog('info', 'Adapter không hiểu hậu tố số phản hồi → tắt');
+        return this.#readGroup(g);
+      }
+      if (g.length > 1 && (r.error === '?' || r.error === 'NO DATA')) {
+        if (r.error === '?' || ++this.#multiFail >= 2) {
+          this.info.multiPid = false;
+          this.addLog('info', `Gộp PID lỗi (${r.error}) → chuyển sang đọc từng PID`);
+        }
+        for (const d of g) await this.#readGroup([d]);
+        return;
+      }
+      if (r.error === 'NO DATA') {
+        this.stats.noData++;
+        const n = (this.#noDataCount.get(g[0].key) || 0) + 1;
+        this.#noDataCount.set(g[0].key, n);
+        if (n >= 3) {
+          this.unsupported.add(g[0].key);
+          this.addLog('info', `${g[0].short}: NO DATA 3 lần → coi như không hỗ trợ`);
+          this.emit('support');
+        }
+      } else if (r.error === 'TIMEOUT') {
+        this.stats.timeouts++;
+      } else {
+        this.stats.errors++;
+      }
+      this.#consecFail++;
+      return;
+    }
+
+    const m = parseMode01(r.lines);
+    let got = 0;
+    for (const d of g) {
+      const b = m.get(d.pid);
+      if (!b) continue;
+      this.#setValue(d.key, d.f(...b));
+      this.#noDataCount.delete(d.key);
+      got++;
+    }
+    if (got) {
+      this.#consecFail = 0;
+      if (g.length > 1) this.#multiFail = 0;
+    } else {
+      this.#consecFail++;
+      if (g.length > 1 && ++this.#multiFail >= 2) {
+        this.info.multiPid = false;
+        this.addLog('info', 'Không tách được phản hồi gộp → đọc từng PID');
+      }
+    }
+  }
+
+  async #readAt(d) {
+    const r = await this.elm.send(d.cmd, { timeout: 2000 });
+    if (!r.ok) {
+      if (r.error === '?') {
+        this.unsupported.add(d.key);
+        this.emit('support');
+      }
+      if (r.error === 'TIMEOUT') this.stats.timeouts++;
+      else this.stats.errors++;
+      return;
+    }
+    const v = d.parse(r.lines.join(' '));
+    if (v != null) this.#setValue(d.key, v);
+  }
+
+  #setValue(key, v) {
+    if (v == null || !isFinite(v)) return;
+    this.values.set(key, { v, t: performance.now() });
+    this.stats.pidReads++;
+  }
+
+  // ---------------------------------------------------------------- thống kê
+
+  #onRx(res) {
+    const st = this.stats;
+    if (res.ms > 0 && res.error !== 'TIMEOUT') {
+      st.lastLatency = res.ms;
+      st.avgLatency = st.avgLatency ? st.avgLatency * 0.9 + res.ms * 0.1 : res.ms;
+      const key = res.cmd;
+      let l = st.latency.get(key);
+      if (!l) st.latency.set(key, (l = { last: 0, avg: 0, min: Infinity, max: 0, n: 0, err: 0 }));
+      l.last = res.ms;
+      l.avg = l.n ? l.avg * 0.85 + res.ms * 0.15 : res.ms;
+      l.min = Math.min(l.min, res.ms);
+      l.max = Math.max(l.max, res.ms);
+      l.n++;
+      if (!res.ok) l.err++;
+    }
+    const text = res.ok ? res.lines.join(' | ') || '(trống)' : res.error + (res.error === 'WRITE FAIL' ? `: ${res.raw}` : '');
+    this.addLog(res.ok ? 'rx' : 'err', text, res.ms);
+  }
+
+  #startRateTimer() {
+    clearInterval(this.#rateTimer);
+    this.#rateSnap = { cycles: 0, pidReads: 0, cmds: 0, t: performance.now() };
+    this.#rateTimer = setInterval(() => {
+      const now = performance.now();
+      const dt = (now - this.#rateSnap.t) / 1000;
+      const s = this.stats;
+      s.hz = (s.cycles - this.#rateSnap.cycles) / dt;
+      s.pidHz = (s.pidReads - this.#rateSnap.pidReads) / dt;
+      s.cmdHz = (s.cmds - this.#rateSnap.cmds) / dt;
+      this.#rateSnap = { cycles: s.cycles, pidReads: s.pidReads, cmds: s.cmds, t: now };
+      this.emit('stats', s);
+    }, 1000);
+  }
+
+  // ---------------------------------------------------------------- công cụ chẩn đoán
+
+  // Tạm dừng vòng đọc trong lúc chạy fn (để log nhận diện adapter không lẫn lệnh poll).
+  async exclusive(fn) {
+    if (!this.elm) throw new Error('Chưa kết nối adapter');
+    this.#paused++;
+    try {
+      for (let i = 0; i < 100 && this.#cycleBusy; i++) await sleep(20);
+      return await fn(this.elm);
+    } finally {
+      this.#paused--;
+    }
+  }
+
+  sendRaw(cmd) {
+    if (!this.elm) return Promise.reject(new Error('Chưa kết nối adapter'));
+    return this.exclusive((elm) => elm.send(cmd, { timeout: 8000 }));
+  }
+
+  async rescanSupported() {
+    return this.exclusive(async (elm) => {
+      const r = await elm.send('0100', { timeout: 8000 });
+      const b = r.ok ? parseMode01(r.lines).get(0x00) : null;
+      if (!b) throw new Error(r.error || 'phản hồi lạ');
+      this.info.supported = decodeSupported(0x00, b);
+      await this.#readSupportedExtra(this.#loopToken);
+      this.#noDataCount.clear();
+      this.#refreshUnsupported();
+      return this.info.supported;
+    });
+  }
+
+  async identify() {
+    return this.exclusive(async (elm) => {
+      const tests = [
+        ['ATI', 'Phiên bản ELM'],
+        ['AT@1', 'Mô tả thiết bị'],
+        ['STI', 'Firmware STN'],
+        ['STDI', 'Phần cứng STN'],
+        ['ATDP', 'Giao thức'],
+        ['ATRV', 'Điện áp'],
+        ['ATIB15', 'Thử ATIB 15'],
+      ];
+      const results = [];
+      for (const [cmd, label] of tests) {
+        const r = await elm.send(cmd, { timeout: 2500 });
+        results.push({ cmd, label, ok: r.ok, text: r.ok ? r.lines.join(' / ') : r.error, ms: r.ms });
+      }
+      await elm.send('ATIB10'); // trả tốc độ ISO về mặc định sau khi thử
+      return { results, verdict: judgeAdapter(results) };
+    });
+  }
+}
+
+function judgeAdapter(results) {
+  const get = (c) => results.find((r) => r.cmd === c);
+  const out = [];
+  const ati = get('ATI');
+  const sti = get('STI');
+  const ib = get('ATIB15');
+  if (sti?.ok && sti.text && sti.text !== '?') {
+    out.push(`Có phản hồi lệnh STN (STI = "${sti.text}") → chip STN/OBDLink hoặc tương thích (vd vLinker), hỗ trợ lệnh ST mở rộng.`);
+  } else {
+    out.push('Không hỗ trợ lệnh STN (STI trả "?") → chip ELM327 hoặc clone.');
+  }
+  const ver = /v(\d+\.\d+)/i.exec(ati?.text || '');
+  if (ver) {
+    const v = parseFloat(ver[1]);
+    if (v === 1.5 || v === 2.1) out.push(`ATI báo v${ver[1]}: đây là con số clone hay "khai" nhất, chưa chắc đúng firmware thật.`);
+    else out.push(`ATI báo v${ver[1]}.`);
+  }
+  if (ib) {
+    if (ib.ok) out.push('ATIB 15 → OK: firmware nhận lệnh này (theo kinh nghiệm cộng đồng: hành vi của bản v2.2+; lưu ý vài clone trả OK cho mọi lệnh).');
+    else out.push(`ATIB 15 → ${ib.text}: firmware không nhận (thường gặp ở clone kiểu v1.4/v1.5).`);
+  }
+  out.push('Các kết luận trên chỉ mang tính tham khảo – nên so với phản hồi thô bên dưới.');
+  return out;
+}

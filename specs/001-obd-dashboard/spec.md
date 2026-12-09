@@ -1,0 +1,126 @@
+# Spec 001 – OBD2 Dashboard tùy biến
+
+- **Trạng thái:** Đã cài đặt (v1), chưa thử trên xe thật
+- **Cập nhật:** 2026-12-09
+
+## Bối cảnh
+
+Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay các app trả phí.
+
+**Phần cứng**
+- Đang có: adapter ELM327 clone giá rẻ, Bluetooth LE 4.0.
+- Sắp có: Vgate vLinker MC+ (BT3.0 + BLE4.0, lệnh ELM327/ELM329 và STN). Kênh BLE tên "vLinker MC-IOS"; kênh Bluetooth thường "vLinker MC-Android" (PIN 1234).
+- Thiết bị chạy: điện thoại Android (Chrome) trước, sau đó iPad (trình duyệt Bluefy). Chưa có tài khoản Apple Developer → chưa làm app iOS native.
+
+## User stories
+
+- **US1** – Là tài xế, tôi muốn xem vòng tua, tốc độ, nhiệt độ… trên điện thoại gắn trong xe, cập nhật mượt.
+- **US2** – Tôi muốn tự chọn thông số, kiểu đồng hồ, màu, ngưỡng cảnh báo, sắp xếp thành nhiều trang.
+- **US3** – Tôi muốn thử giao diện khi không có xe (demo).
+- **US4** – Tôi muốn biết adapter của mình nhanh/chậm, rớt bao nhiêu lần, là clone hay hàng xịn.
+- **US5** – Tôi muốn app tự kết nối lại khi Bluetooth chập chờn.
+- **US6** – Sau này tôi muốn thêm kiểu kết nối khác hoặc port sang app native mà không viết lại từ đầu.
+
+## Yêu cầu chức năng
+
+### Kết nối (US1, US5, US6)
+
+- **FR-001** Kết nối adapter qua Web Bluetooth (BLE). `optionalServices` phải gồm: `0xFFF0` (notify FFF1 / write FFF2), `0xFFE0` (FFE1), `0x18F0` (2AF0 / 2AF1), `e7810a71-73ae-499d-8c15-faa9aef0c3f2` (Vgate/vLinker) và các UUID tùy chỉnh người dùng nhập.
+- **FR-002** Tự dò characteristic có notify (hoặc indicate) và có write (hoặc write-without-response). Ưu tiên cặp đã biết của từng service.
+- **FR-003** Dữ liệu dài hơn kích thước gói (mặc định 20 byte) được ghi thành nhiều phần.
+- **FR-004** Khi mất kết nối ngoài ý muốn: tự thử kết nối lại (lùi dần 1 → 2 → 4 → 8 → 10 s), rồi khởi tạo lại ELM327. Đếm số lần rớt.
+- **FR-005** Khi mở lại trang: nếu trình duyệt có `navigator.bluetooth.getDevices()` thì tự kết nối lại thiết bị dùng lần trước, không cần chọn lại.
+- **FR-006** Transport tách khỏi lớp OBD và UI (BLE / Web Serial / WiFi sau này / demo).
+- **FR-007** (thử nghiệm) Web Serial cho Bluetooth thường (SPP) / USB, chỉ hiện khi trình duyệt hỗ trợ.
+
+### ELM327 (US1)
+
+- **FR-010** Khởi tạo theo thứ tự: `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATSP0`, rồi `0100` với timeout dài (≥ 10 s) vì có thể hiện `SEARCHING...`.
+- **FR-011** Mỗi lệnh chờ dấu nhắc `>`; lệnh được xếp hàng, không gửi chồng.
+- **FR-012** Nhận diện và xử lý các phản hồi: `NO DATA`, `STOPPED`, `UNABLE TO CONNECT`, `?`, cùng `CAN ERROR`, `BUS INIT … ERROR`, `BUFFER FULL`, và timeout.
+- **FR-013** Nếu `0100` thất bại (chưa bật chìa khoá) → báo trạng thái "chưa thấy ECU", thử lại mỗi 5 s, trong lúc chờ vẫn đọc `ATRV`.
+
+### Đọc PID (US1)
+
+- **FR-020** Hỗ trợ các thông số:
+
+| Key | Lệnh | Công thức | Đơn vị | Nhanh? |
+|---|---|---|---|---|
+| rpm | 010C | (A·256+B)/4 | rpm | ✔ |
+| speed | 010D | A | km/h | ✔ |
+| coolant | 0105 | A−40 | °C | |
+| throttle | 0111 | A·100/255 | % | |
+| load | 0104 | A·100/255 | % | |
+| iat | 010F | A−40 | °C | |
+| map | 010B | A | kPa | |
+| maf | 0110 | (A·256+B)/100 | g/s | |
+| ecuv | 0142 | (A·256+B)/1000 | V | |
+| vbat | ATRV | số trong chuỗi "12.6V" | V | |
+| fuel | 012F | A·100/255 | % | |
+
+- **FR-021** PID nhanh đọc mỗi vòng; PID chậm đọc theo chu kỳ cài được (mặc định 1000 ms), cái lâu chưa đọc nhất được ưu tiên.
+- **FR-022** Chỉ đọc thông số có trên **trang đang hiển thị**.
+- **FR-023** Đọc `0100`, rồi `0120` / `0140` nếu bit tương ứng bật, để biết xe hỗ trợ PID nào; thông số không hỗ trợ thì không đọc và hiện "Xe không hỗ trợ".
+- **FR-024** PID trả `NO DATA` 3 lần liên tiếp → coi như không hỗ trợ.
+- **FR-025** Nếu xe dùng CAN (ATDPN 6–C): gộp tối đa 6 PID mỗi lệnh (vd `010C0D`), kiểm tra thử lúc khởi tạo; tự tắt nếu adapter trả `?` hoặc không tách được phản hồi 2 lần.
+- **FR-026** Thêm hậu tố số phản hồi (vd `010C1`) khi chắc chắn phản hồi vừa 1 frame CAN (≤ 7 byte); tự tắt nếu adapter trả `?`.
+- **FR-027** Tách được phản hồi nhiều frame CAN dạng `00E` / `0: …` / `1: …`.
+- **FR-028** 10 lệnh lỗi liên tiếp → dò lại kết nối ECU (vd tắt máy rồi nổ lại).
+
+### Dashboard (US1, US2)
+
+- **FR-030** Kiểu đồng hồ: kim tròn, thanh ngang, số.
+- **FR-031** Tùy chỉnh mỗi đồng hồ: thông số, kiểu, kích thước (2×1, 2×2, 3×3, 4×4, 4×2, hết chiều ngang), nhãn, màu, số chữ số thập phân, min, max, ngưỡng cảnh báo cao (≥) và thấp (≤).
+- **FR-032** Nhiều trang: thêm, đổi tên, xoá, đổi thứ tự; chuyển trang bằng tab hoặc vuốt ngang.
+- **FR-033** Sắp xếp đồng hồ trong trang (lên trước / ra sau).
+- **FR-034** Lưu toàn bộ cấu hình vào `localStorage` (bọc try/catch, báo nếu lưu lỗi); xuất / nhập file JSON; khôi phục mặc định.
+- **FR-035** Kim / số chạy mượt bằng nội suy (hằng số thời gian cài được, mặc định 120 ms).
+- **FR-036** Cảnh báo: vượt ngưỡng cao → viền đỏ nhấp nháy, dưới ngưỡng thấp → viền vàng; vùng cảnh báo vẽ trên mặt đồng hồ.
+- **FR-037** Giá trị cũ hơn 5 s hiển thị mờ.
+- **FR-038** Chế độ gương HUD (lật ngang toàn dashboard).
+- **FR-039** Giữ màn hình sáng bằng Wake Lock API, xin lại khi tab hiện lại.
+- **FR-040** Giao diện tối; lưới tự co giãn theo chiều ngang/dọc và màn hình iPad; tôn trọng safe-area.
+- **FR-041** Thanh trên tự ẩn sau 4 s khi đang chạy (chạm để hiện); có nút toàn màn hình nếu trình duyệt hỗ trợ.
+
+### Demo (US3)
+
+- **FR-050** Chế độ demo giả lập một adapter ELM327 nối xe CAN ảo (chu kỳ lái 40 s), đi qua đúng lớp ELM327 + poller thật, có độ trễ và gói dữ liệu bị cắt giống BLE.
+- **FR-051** Mở demo nhanh bằng URL `?demo`.
+
+### Chẩn đoán (US4)
+
+- **FR-060** Log lệnh / phản hồi thô (có thời gian, độ trễ), tạm dừng, lọc chỉ lỗi, sao chép, xoá.
+- **FR-061** Số liệu: tần số vòng đọc (Hz), giá trị/giây, lệnh/giây, độ trễ trung bình & gần nhất, bảng độ trễ theo từng lệnh (gần nhất / TB / min / max / số lần / lỗi).
+- **FR-062** Đếm số lần rớt kết nối và số lần kết nối lại thành công, timeout, NO DATA, lỗi.
+- **FR-063** Nút "Nhận diện adapter": gửi `ATI`, `AT@1`, `STI`, `STDI`, `ATDP`, `ATRV`, `ATIB 15` (sau đó `ATIB 10` để trả về mặc định), hiện phản hồi thô và nhận xét tham khảo (có chip STN không; v1.5/v2.1 hay bị clone khai; ATIB 15 được nhận → hành vi v2.2+, bị từ chối → thường là clone v1.4/v1.5).
+- **FR-064** Gửi lệnh thô bằng tay; đọc lại danh sách PID hỗ trợ; nút giả lập rớt kết nối (chỉ ở demo).
+
+### Triển khai
+
+- **FR-070** Chạy local bằng static server bất kỳ; deploy lên GitHub Pages (https).
+- **FR-071** Cài được như PWA; service worker kiểu "mạng trước, cache sau" để mở được khi mất sóng.
+
+## Tiêu chí chấp nhận
+
+- **AC-01** Mở `?demo` → trong 3 s trạng thái "Đã kết nối", RPM và tốc độ chạy, console không có lỗi.
+- **AC-02** Ở demo, màn hình chẩn đoán hiển thị ≥ 15 Hz, "Gộp PID: Có", "Hậu tố đếm: Có".
+- **AC-03** Bấm "Giả lập rớt kết nối" → trạng thái "Mất kết nối – đang thử lại", sau vài giây quay về "Đã kết nối"; số lần rớt tăng 1.
+- **AC-04** Sửa một đồng hồ rồi tải lại trang → thay đổi vẫn còn.
+- **AC-05** Xoay ngang điện thoại (844×390) → hai đồng hồ 4×4 vừa khít chiều cao, không cần cuộn.
+- **AC-06** Với ELM327 clone BLE thật: chọn thiết bị → khởi tạo xong → đọc được RPM khi nổ máy. *(chưa kiểm)*
+- **AC-07** Với vLinker MC+ qua kênh BLE: tự dò ra service `e7810a71…`, đọc được RPM. *(chưa kiểm – chờ hàng về)*
+- **AC-08** Tắt adapter trong lúc chạy, bật lại → app tự kết nối lại không cần thao tác. *(chưa kiểm trên thiết bị thật)*
+- **AC-09** Mở trên Bluefy (iPad) → kết nối BLE và dashboard co giãn đúng. *(chưa kiểm)*
+
+## Ngoài phạm vi (v1)
+
+- Đọc / xoá mã lỗi (Mode 03 / 04), freeze frame (Mode 02), PID theo hãng (Mode 22).
+- Ghi log hành trình ra file, đồ thị theo thời gian.
+- Kết nối WiFi (cần TCP – trình duyệt không làm trực tiếp được).
+- App native iOS / Android.
+
+## Câu hỏi còn mở
+
+- Ý nghĩa thật của `ATIB 15` trên từng đời firmware cần kiểm lại bằng adapter thật (đang theo kinh nghiệm cộng đồng).
+- Chrome Android có hỗ trợ Web Serial qua Bluetooth SPP chưa (để dùng kênh "vLinker MC-Android")?
+- `getDevices()` trên Chrome Android có bật sẵn không, hay cần flag?
