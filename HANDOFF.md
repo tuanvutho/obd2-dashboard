@@ -17,7 +17,7 @@
 - **Spec 002 – trip computer:** đã code và kiểm trong demo (T101–T113). Còn chờ thử trên xe thật cho AC-107 và AC-108. Test: `tests/index.html` (32 test pass).
 
 - **Thang tốc độ 0–200 km/h** (FR-042, T35): cấu hình cũ có max 220 tự chuyển sang 200.
-- **Kiểu mặt đồng hồ:** 2026-12-09 người dùng chọn **Thể thao**, tức giao diện hiện tại. Không làm tuỳ chọn theme, không cần spec mới. Bản xem trước `preview/themes.html` (còn Sang trọng, Cổ điển, Tối giản) giữ lại để tham khảo nếu sau này muốn thêm.
+- **Kiểu mặt đồng hồ:** 2026-12-09 người dùng chọn **Thể thao** trong `preview/themes.html`. Lưu ý: tên kiểu ghi "(hiện tại)" nhưng hình **khác** app cũ, đã áp vào app theo FR-043 / T36 (`js/ui/gauges.js`, `css/app.css`). Chỉ một kiểu, không làm tuỳ chọn theme. Các kiểu còn lại (Sang trọng, Cổ điển, Tối giản) giữ trong bản xem trước để tham khảo.
 
 ## Việc đang dở / chờ quyết định
 

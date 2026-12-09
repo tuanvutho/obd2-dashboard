@@ -87,6 +87,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-039** Giữ màn hình sáng bằng Wake Lock API, xin lại khi tab hiện lại.
 - **FR-040** Giao diện tối; lưới tự co giãn theo chiều ngang/dọc và màn hình iPad; tôn trọng safe-area.
 - **FR-041** Thanh trên tự ẩn sau 4 s khi đang chạy (chạm để hiện); có nút toàn màn hình nếu trình duyệt hỗ trợ.
+- **FR-043** Mặt đồng hồ kim kiểu "Thể thao" (người dùng chọn 2026-12-09 từ `preview/themes.html`): mặt tròn kín có viền mảnh; cung nền xám quét 270°, cung giá trị màu của đồng hồ chạy từ min tới giá trị; vạch chính dài + 3 vạch phụ mỗi khoảng, nằm đè lên cung; số thang đậm bên trong; tên đồng hồ viết hoa ở nửa trên mặt; số giá trị lớn dưới tâm, đơn vị bên dưới (thang ×1000 ghi kèm đơn vị, vd `×1000 rpm`); kim mảnh đầu tròn từ tâm ra cung, tâm kim cùng màu. Màu vẫn theo từng đồng hồ (FR-031). Vùng cảnh báo (FR-036) vẽ thành dải mảnh ở mép ngoài, sát viền. Khi chưa có giá trị, cung giá trị ẩn hẳn (không để lại chấm tròn).
 - **FR-042** Thang tốc độ mặc định 0–200 km/h (trước đây 0–220). Cấu hình đã lưu có đồng hồ tốc độ với max = 220 (mặc định cũ, người dùng chưa sửa) được tự chuyển sang 200 khi nạp; max do người dùng tự đặt khác 220 thì giữ nguyên.
 
 ### Demo (US3)

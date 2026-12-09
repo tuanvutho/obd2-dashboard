@@ -75,6 +75,7 @@ Dashboard rAF ◀──────────── đọc session.values, uns
 ### Dashboard (FR-030…041)
 - Ô lưới vuông: `cell = min(W/≈100px, (H − gap)/hàng)`, hàng = 4 khi ngang, 8 khi dọc; `cols = floor(W / cell)` (tối thiểu 4); span của đồng hồ bị giới hạn bởi `cols`.
 - Nội suy: `disp += (target − disp)·(1 − e^(−dt/τ))`; cảnh báo xét theo giá trị thật, không theo giá trị đang nội suy.
+- Mặt đồng hồ kim kiểu Thể thao (FR-043): chuyển từ `preview/themes.html` (viewBox 300, tâm 150) sang viewBox 200 tâm 100, nhân kích thước với 2/3. Bán kính: mặt 93, vùng cảnh báo 89,5 (nét 2,5), cung nền/giá trị 82,5 (nét 7), vạch 72→85 (chính) và 78,5→85 (phụ, bước = vạch chính / 4), số thang 60. Cung giá trị dùng `stroke-dasharray` theo tỉ lệ và `visibility:hidden` khi bằng 0. Màu cố định của bản xem trước (#39d0ff) thay bằng `--c` của từng đồng hồ.
 - Thanh trên: `#dash` dịch `top` theo trạng thái hiện/ẩn của thanh; ResizeObserver tính lại lưới.
 
 ## Đánh đổi đã chọn
