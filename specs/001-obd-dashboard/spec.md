@@ -61,7 +61,7 @@ Người dùng muốn tự làm web app dashboard OBD2 tùy biến để thay c�
 - **FR-021** PID nhanh đọc mỗi vòng; PID chậm đọc theo chu kỳ cài được (mặc định 1000 ms), cái lâu chưa đọc nhất được ưu tiên.
 - **FR-022** Chỉ đọc thông số có trên **trang đang hiển thị**.
 - **FR-023** Đọc `0100`, rồi `0120` / `0140` nếu bit tương ứng bật, để biết xe hỗ trợ PID nào; thông số không hỗ trợ thì không đọc và hiện "Xe không hỗ trợ".
-- **FR-024** PID trả `NO DATA` 3 lần liên tiếp → coi như không hỗ trợ.
+- **FR-024** PID trả `NO DATA` 3 lần liên tiếp → coi như không hỗ trợ, **trừ khi** bitmask `0100/0120/0140` xác nhận xe hỗ trợ PID đó (khi đó `NO DATA` chỉ là lỗi tạm, vd bus có thiết bị khác cùng hỏi – log 2026-12-09 thấy `01111` thỉnh thoảng `NO DATA` 2 lần liền dù xe hỗ trợ `0111`).
 - **FR-025** Nếu xe dùng CAN (ATDPN 6–C): gộp nhiều PID mỗi lệnh (vd `010C0D`). Số PID tối đa mỗi lệnh (**maxPids**, trần 6) do adapter quyết định:
   - Lúc khởi tạo, thử lần lượt gộp 6 → 4 → 3 → 2 PID xe hỗ trợ (timeout ngắn 1 s), lấy mức lớn nhất trả đủ dữ liệu; không mức nào được → tắt gộp.
   - Khi đang chạy, lệnh gộp N PID lỗi/timeout 2 lần → maxPids = N − 1; maxPids < 2 → tắt gộp.

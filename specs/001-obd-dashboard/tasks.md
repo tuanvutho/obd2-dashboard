@@ -49,7 +49,9 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T29 Giữ điều đã học qua lần dò lại ECU; lưu theo adapter trong `settings.adapterCaps` (FR-025a)
 - [x] T30 Timeout 1,2 s cho lệnh poll (FR-065)
 - [x] T31 Nhận xét ATIB 15: phản hồi khác `OK` chuẩn → clone (FR-063)
-- [ ] T32 Thử lại trên xe với clone v2.1: kỳ vọng đọc được RPM/tốc độ, maxPids = 3
+- [x] T32 Thử lại trên xe với clone v2.1: đọc được RPM/tốc độ/nước mát/bướm ga/điện áp, maxPids = 3, ~135 ms/lệnh, không timeout (log 05:32 UTC)
+- [x] T33 NO DATA không loại PID mà bitmask xác nhận hỗ trợ (FR-024)
+- [ ] T34 Làm rõ phản hồi "lạ" trong log (`41100161` MAF, `410578`, `41046A`… dù app không hỏi) – nghi có thiết bị OBD khác cùng hỏi trên bus
 
 ## Kiểm thử chấp nhận
 

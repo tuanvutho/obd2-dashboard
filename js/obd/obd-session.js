@@ -466,7 +466,8 @@ export class ObdSession extends Emitter {
         this.stats.noData++;
         const n = (this.#noDataCount.get(g[0].key) || 0) + 1;
         this.#noDataCount.set(g[0].key, n);
-        if (n >= 3) {
+        // FR-024: bitmask đã xác nhận hỗ trợ → NO DATA chỉ là lỗi tạm, không loại bỏ.
+        if (n >= 3 && !this.info.supported?.has(g[0].pid)) {
           this.unsupported.add(g[0].key);
           this.addLog('info', `${g[0].short}: NO DATA 3 lần → coi như không hỗ trợ`);
           this.emit('support');
