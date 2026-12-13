@@ -107,6 +107,25 @@ export function describeDiag(f) {
   return { key: 'svc' + hex2(svc), text: `Trả dịch vụ ${hex2((svc - 0x40) & 0xff)}` };
 }
 
+/**
+ * Khi không có ID: dòng có phải câu hỏi 01xx / trả lời 41xx Mode 01 không?
+ * Câu hỏi: 1–6 PID đã biết, không lặp. Trả lời: tách PID + dữ liệu vừa khít độ dài.
+ * (Tránh nhận nhầm gói tự phát tình cờ bắt đầu bằng 01 / 41.)
+ */
+export function looksLikeObd(bytes) {
+  if (bytes.length < 2 || bytes.length > 7) return false;
+  const rest = bytes.slice(1);
+  if (bytes[0] === 0x01) return rest.every((p) => PID_LENGTH[p] != null) && new Set(rest).size === rest.length;
+  if (bytes[0] !== 0x41) return false;
+  let i = 0;
+  while (i < rest.length) {
+    const n = PID_LENGTH[rest[i]];
+    if (n == null) return false;
+    i += 1 + n;
+  }
+  return i === rest.length;
+}
+
 /** Bộ gom kết quả một lần nghe. */
 export class BusStats {
   frames = 0;
@@ -126,11 +145,18 @@ export class BusStats {
   add(line) {
     const s = line.trim().toUpperCase();
     if (!this.headers && /^[0-9A-F ]+$/.test(s)) {
-      const key = '?|' + s.replace(/ /g, '').slice(0, 4); // gom theo 2 byte đầu (vd 41 05)
+      // Không có ID (ATH0 + CAF1 đã bỏ PCI): nhận dạng câu hỏi 01xx / trả lời 41xx theo nội dung.
+      const hex = s.replace(/ /g, '');
+      const bytes = [];
+      for (let i = 0; i + 1 < hex.length; i += 2) bytes.push(parseInt(hex.slice(i, i + 2), 16));
+      let d = null;
+      if (looksLikeObd(bytes)) d = describeDiag({ idNum: bytes[0] === 0x41 ? 0x7e8 : 0x7df, id: '?', bytes: [bytes.length, ...bytes] });
+      const key = '?|' + (d ? (bytes[0] === 0x41 ? 'R' : 'Q') + d.key : 'other');
       let g = this.groups.get(key);
-      if (!g) this.groups.set(key, (g = { id: '?', name: 'Không rõ ID (adapter không in ID)', text: '', count: 0, last: '' }));
+      if (!g) this.groups.set(key, (g = { id: '?', name: 'Dữ liệu khác (không rõ ID)', text: '', count: 0, last: '' }));
       g.count++;
       g.last = s;
+      g.text = d ? d.text : '';
       this.frames++;
       return;
     }

@@ -55,8 +55,11 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T36 Mặt đồng hồ kim kiểu Thể thao theo bản xem trước (FR-043) – `js/ui/gauges.js`, `css/app.css`
 - [~] T37 Nghe bus trong màn hình chẩn đoán: `Elm327.monitor`, `ObdSession.listenBus`, `bus-monitor.js` + test, giả lập HUD trong demo, nút + bảng kết quả (FR-066)
   - Thử xe 2026-12-09 (clone v2.1): nút trả `NO DATA` sau 0,2 s ở cả hai chế độ; gõ tay `ATAR` + `ATMA` thì TIMEOUT 8 s (= nghe liên tục). → bỏ `ATCF/ATCM`, lọc bằng phần mềm, thang lùi cấu hình.
+  - Thử lần 2: cấu hình 1 và 2 đều `SEARCHING...` → trả lời `0100` → dừng sau 0,4 s (clone dò lại giao thức thay vì nghe). Logic cũ coi 1 gói là thành công nên không thử cấu hình 3–4 → sửa: tự dừng < 1,5 s luôn là dừng sớm.
+  - Thử lần 3 (gõ tay `ATMA`, cấu hình mặc định ATH0): TIMEOUT 8 s, **không nhận dòng nào** dù HUD đang hỏi ~1 lần/s. **Kết luận: clone ELM327 "v2.1" không nghe bus được.** App giờ tự kết luận điều này. Còn chờ thử với vLinker MC+ (AC-07).
 - [x] T38 Khung kết quả lệnh gõ tay dưới ô gửi lệnh thô (FR-064) – log chạy liên tục nên không đọc kịp
 - [x] T39 Lệnh TIMEOUT vẫn giữ các dòng đã nhận (`partial`), hiện trong khung lệnh gõ tay (FR-064)
+- [~] T40 Hạ cấp tạm không lưu vĩnh viễn; NO DATA của lệnh gộp với PID đã xác nhận không hạ cấp; bỏ bản caps cũ để dò lại (FR-025a, FR-029) – người dùng thấy đồng hồ chậm, trễ dần (2026-12-13)
 - [ ] T34 Làm rõ phản hồi "lạ" trong log (`41100161` MAF, `410578`, `41046A`… dù app không hỏi) – nghi có thiết bị OBD khác cùng hỏi trên bus
 
 ## Kiểm thử chấp nhận

@@ -33,4 +33,4 @@
 - AC-07: vLinker MC+ qua BLE.
 - AC-08: tự kết nối lại khi tắt/bật adapter.
 - T34: log có phản hồi không do app hỏi (`41100161`, `410578`, `41046A`…). Người dùng xác nhận có cắm **HUD Vietmap H1N** qua đầu chia OBD 1 ra 2 → gần như chắc là HUD hỏi ECU.
-- T37 (FR-066) nút "Nghe bus" trong Chẩn đoán: thử trên xe có cắm HUD, cả hai chế độ. Cần biết: HUD hỏi gì / bao nhiêu lần mỗi giây; cổng OBD có thấy dữ liệu xe tự phát không; clone có chịu `ATMA` không (`BUFFER FULL`?). Bấm "Sao chép kết quả" gửi lại để phân tích.
+- T37 (FR-066) nút "Nghe bus": **clone ELM327 "v2.1" không nghe bus được** (thử 2026-12-09: ATH1 → `SEARCHING...` tự hỏi `0100` rồi dừng; ATH0 → đứng im). App đã tự kết luận được. Thử lại khi có vLinker MC+: cả hai chế độ, có cắm HUD, để biết HUD hỏi gì / bao nhiêu lần mỗi giây và cổng OBD có thấy dữ liệu xe tự phát không. Bấm "Sao chép kết quả" gửi lại để phân tích.

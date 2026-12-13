@@ -1,7 +1,7 @@
 // Kiểm thử không cần thư viện: mở tests/index.html qua static server.
 import { mafToLph, speedDensityMaf, trapezoid, odoDelta, tripDistance, per100, suggestCalib, pickFuelSource } from '../js/obd/fuel.js';
 import { TripRecorder, summarize } from '../js/obd/trip.js';
-import { parseFrameLine, describeDiag, BusStats } from '../js/obd/bus-monitor.js';
+import { parseFrameLine, describeDiag, BusStats, looksLikeObd } from '../js/obd/bus-monitor.js';
 
 const results = [];
 function test(name, fn) {
@@ -234,12 +234,21 @@ test('BusStats lọc ID bằng phần mềm (chế độ 7xx)', () => {
   eq(s.frames, 1);
   eq(s.skipped, 1);
 });
-test('BusStats không ID (ATH0) gom theo 2 byte đầu', () => {
+test('BusStats không ID (ATH0): nhận câu hỏi/trả lời OBD, gom phần còn lại', () => {
   const s = new BusStats(() => true, false);
-  ['41 05 78', '41 05 79', '41 0C 1A F8', 'NO DATA'].forEach((l) => s.add(l));
-  eq(s.frames, 3);
-  eq(s.groups.size, 2);
+  ['41 05 78', '410579', '0105', '41 0C 1A F8', '69 C3 00 00 00 00 00 00', '12 34', 'NO DATA'].forEach((l) => s.add(l));
+  eq(s.frames, 6);
+  eq(s.groups.size, 4); // trả 0105, hỏi 0105, trả 010C, dữ liệu khác
   eq(s.other.get('NO DATA'), 1);
+  const r = s.list(1).find((g) => g.text.startsWith('Trả 0105'));
+  eq(r.count, 2);
+  eq(r.text.includes('81 °C'), true, r.text); // nhóm hiện giá trị của gói gần nhất
+});
+test('Không nhận nhầm gói tự phát bắt đầu bằng 01/41', () => {
+  eq(looksLikeObd([0x01, 0x9a, 0, 0, 0, 0, 0]), false);
+  eq(looksLikeObd([0x41, 0x05, 0x78, 0x00]), false); // thừa byte
+  eq(looksLikeObd([0x01, 0x0c, 0x0d]), true);
+  eq(looksLikeObd([0x41, 0x0c, 0x1a, 0xf8, 0x0d, 0x32]), true);
 });
 
 // ---------------------------------------------------------------- hiển thị

@@ -17,6 +17,7 @@ export const STATE_TEXT = {
 };
 
 const MAX_PIDS_PER_REQ = 6;
+const CAPS_VERSION = 2; // FR-025a: bản lưu khả năng adapter; bản cũ (không có v) bị bỏ qua
 const POLL_TIMEOUT = 1200; // FR-065: phản hồi bình thường < 300 ms
 
 function freshInfo() {
@@ -332,7 +333,12 @@ export class ObdSession extends Emitter {
 
   #loadCaps() {
     this.#capsKey = `${this.transport?.name || '?'}|${this.info.elmVersion || '?'}`;
-    const saved = this.settings.adapterCaps?.[this.#capsKey];
+    let saved = this.settings.adapterCaps?.[this.#capsKey];
+    if (saved && saved.v !== CAPS_VERSION) {
+      // FR-025a: bản cũ có thể chứa hạ cấp do lỗi tạm (lưu nhầm) → bỏ, dò lại một lần.
+      this.addLog('info', `Thông số đã học cho "${this.#capsKey}" là bản cũ (có thể lưu nhầm hạ cấp tạm) → dò lại`);
+      saved = null;
+    }
     this.#caps = saved
       ? { maxPids: Math.max(1, Math.min(MAX_PIDS_PER_REQ, +saved.maxPids || 1)), respCount: saved.respCount !== false, probed: true }
       : { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
@@ -346,12 +352,23 @@ export class ObdSession extends Emitter {
     this.info.respCount = !!this.settings.respCount && c.respCount;
   }
 
-  #learn(patch, reason) {
+  /**
+   * Ghi nhận khả năng adapter. persist = true chỉ cho điều chắc chắn (kết quả dò lúc kết nối,
+   * adapter trả '?'); hạ cấp do timeout / NO DATA chỉ trong phiên (FR-025a, FR-029).
+   */
+  #learn(patch, reason, persist = true) {
     Object.assign(this.#caps, patch);
     this.#applyCaps();
-    if (reason) this.addLog('info', reason);
-    const { maxPids, respCount } = this.#caps;
-    this.settings.adapterCaps = { ...(this.settings.adapterCaps || {}), [this.#capsKey]: { maxPids, respCount } };
+    if (reason) this.addLog('info', `${reason} (${persist ? 'đã lưu' : 'chỉ phiên này'})`);
+    if (!persist) return;
+    const prev = this.settings.adapterCaps?.[this.#capsKey];
+    const save = { maxPids: this.#caps.maxPids, respCount: this.#caps.respCount, v: CAPS_VERSION };
+    // Giữ mức đã lưu nếu phiên này chỉ hạ tạm phần kia.
+    if (prev?.v === CAPS_VERSION) {
+      if (!('maxPids' in patch)) save.maxPids = prev.maxPids;
+      if (!('respCount' in patch)) save.respCount = prev.respCount;
+    }
+    this.settings.adapterCaps = { ...(this.settings.adapterCaps || {}), [this.#capsKey]: save };
     this.emit('caps', this.#capsKey, this.#caps);
   }
 
@@ -400,6 +417,7 @@ export class ObdSession extends Emitter {
     this.#learn(
       { maxPids: n },
       n >= 2 ? `Lệnh gộp ${g.length} PID lỗi (${reason}) → giảm còn ${n} PID/lệnh` : `Gộp PID lỗi (${reason}) → đọc từng PID`,
+      reason === '?',
     );
   }
 
@@ -476,6 +494,12 @@ export class ObdSession extends Emitter {
         this.#learn({ respCount: false }, 'Adapter không hiểu hậu tố số phản hồi → tắt');
         return this.#readGroup(g);
       }
+      // FR-029: lệnh gộp NO DATA mà mọi PID đã được bitmask xác nhận → lỗi tạm (vd HUD cùng hỏi), không hạ cấp.
+      if (g.length > 1 && r.error === 'NO DATA' && g.every((d) => this.info.supported?.has(d.pid))) {
+        this.stats.noData++;
+        this.#consecFail++;
+        return;
+      }
       if (g.length > 1 && (r.error === '?' || r.error === 'NO DATA')) {
         this.#multiFailed(g, r.error);
         for (const d of g) await this.#readGroup([d]);
@@ -524,7 +548,7 @@ export class ObdSession extends Emitter {
   // FR-029: clone "khai" hỗ trợ nhưng treo → hạ cấp dần: hậu tố → gộp PID → bỏ thông số.
   #onTimeout(g, useCount) {
     if (useCount) {
-      if (++this.#suffixTimeouts >= 2) this.#learn({ respCount: false }, 'Lệnh có hậu tố số phản hồi bị timeout 2 lần → tắt hậu tố');
+      if (++this.#suffixTimeouts >= 2) this.#learn({ respCount: false }, 'Lệnh có hậu tố số phản hồi bị timeout 2 lần → tắt hậu tố', false);
       return;
     }
     if (g.length > 1) {
@@ -629,7 +653,7 @@ export class ObdSession extends Emitter {
   /**
    * FR-066: nghe bus thụ động. mode 'diag' = chỉ ID 7xx, 'all' = mọi gói tin.
    * onProgress(stats, elapsedS) được gọi tối đa ~4 lần/giây để UI cập nhật.
-   * Trả về { stats: BusStats, durationS, stoppedBy, error, setupErrors, config, attempts }.
+   * Trả về { stats: BusStats, durationS, stoppedBy, error, setupErrors, config, attempts, noMonitor, searching }.
    */
   async listenBus({ mode = 'diag', durationMs = 20000, onProgress } = {}) {
     return this.exclusive(async (elm) => {
@@ -646,7 +670,7 @@ export class ObdSession extends Emitter {
       const why = { time: 'hết giờ', adapter: 'adapter tự dừng', abort: 'mất kết nối', error: 'lỗi ghi' };
       const attempts = [];
       const setupErrors = [];
-      this.addLog('info', `● Nghe bus (${mode === 'all' ? 'tất cả' : 'chẩn đoán 7xx'}) ${Math.round(durationMs / 1000)} s – không gửi gì lên bus xe`);
+      this.addLog('info', `● Nghe bus (${mode === 'all' ? 'tất cả' : 'chẩn đoán 7xx'}) ${Math.round(durationMs / 1000)} s – app không gửi câu hỏi nào`);
       const tStart = performance.now();
       let res = null;
       let stats = null;
@@ -675,7 +699,8 @@ export class ObdSession extends Emitter {
               }
             },
           });
-          const early = res.stoppedBy === 'adapter' && res.ms < 1500 && stats.frames === 0;
+          // Nghe thật thì adapter không tự dừng; tự dừng sớm (dù có gói, vd trả lời 0100 sau SEARCHING...) = không nghe được.
+          const early = res.stoppedBy === 'adapter' && res.ms < 1500;
           attempts.push({ config, ms: res.ms, stoppedBy: res.stoppedBy, frames: stats.frames, other: [...stats.other.keys()], early });
           this.addLog(early ? 'err' : 'info', `● Nghe bus [${config}]: ${stats.frames} gói / ${(res.ms / 1000).toFixed(1)} s, dừng do ${why[res.stoppedBy] || res.stoppedBy}${stats.other.size ? ` (${[...stats.other.keys()].join(', ')})` : ''}`);
           if (!early || res.stoppedBy === 'abort') break;
@@ -685,8 +710,12 @@ export class ObdSession extends Emitter {
         if (this.elm === elm) for (const c of restore) await elm.send(c, { timeout: 2000 });
       }
       const durationS = res.ms / 1000;
+      // Adapter nghe thật không bao giờ tự dừng sớm. Đã có lần dừng sớm mà cuối cùng vẫn 0 gói
+      // (thử xe 2026-12-09: clone ATH1 → SEARCHING rồi dừng; ATH0 → đứng im) = adapter không nghe được.
+      const noMonitor = attempts.length > 0 && (attempts.every((a) => a.early) || (attempts.some((a) => a.early) && stats.frames === 0));
+      const searching = attempts.some((a) => a.other.some((o) => /SEARCHING/.test(o)));
       this.addLog(res.ok ? 'info' : 'err', `● Nghe bus xong: ${stats.frames} gói, ${stats.groups.size} nhóm, cấu hình ${config}${res.error ? ` (${res.error})` : ''}`);
-      return { stats, durationS, stoppedBy: res.stoppedBy, error: res.error, setupErrors, config, attempts };
+      return { stats, durationS, stoppedBy: res.stoppedBy, error: res.error, setupErrors, config, attempts, noMonitor, searching };
     });
   }
 

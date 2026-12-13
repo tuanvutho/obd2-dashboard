@@ -219,6 +219,8 @@ export class Diagnostics {
       );
       let html = this.#busTable(r.stats, r.durationS, mode, true);
       html = `<p class="hint">Cấu hình dùng: <b>${esc(r.config)}</b>${tries.length > 1 ? ` · đã thử: ${esc(tries.join(' · '))}` : ''}</p>` + html;
+      if (r.searching) html = '<p class="warn">Adapter in "SEARCHING..." khi nhận ATMA: nó dò lại giao thức (tự gửi câu hỏi 0100 lên xe – vô hại, giống lúc kết nối) thay vì nghe. Nếu bảng có câu trả lời 0100 thì đó là do việc dò này, không phải nghe được.</p>' + html;
+      if (r.noMonitor) html = '<p class="warn"><b>Adapter này không nghe bus được:</b> có cấu hình tự dừng sau chưa tới 1,5 s, các cấu hình còn lại không nhận được gói nào. Cần adapter chip thật (vd vLinker MC+) để dùng tính năng này.</p>' + html;
       if (r.setupErrors.length) html = `<p class="warn">Adapter không nhận lệnh: ${esc(r.setupErrors.join(' · '))}</p>` + html;
       if (r.error) html = `<p class="warn">Kết thúc bất thường: ${esc(r.error)} (dừng do ${esc(r.stoppedBy)})</p>` + html;
       out.innerHTML = html;
@@ -226,6 +228,8 @@ export class Diagnostics {
       const head = [
         `Nghe bus – ${mode === 'all' ? 'tất cả gói tin' : 'chẩn đoán 7xx'} – ${new Date().toLocaleString('vi-VN')} – adapter ${inf.elmVersion || '?'}`,
         `Cấu hình dùng: ${r.config}`,
+        ...(r.noMonitor ? ['KẾT LUẬN: adapter không nghe bus được (tự dừng sớm hoặc không nhận được gói nào)'] : []),
+        ...(r.searching ? ['Adapter in SEARCHING... khi nhận ATMA (dò lại giao thức, tự gửi 0100)'] : []),
         ...(tries.length > 1 ? ['Các lần thử:', ...tries.map((t) => '  ' + t)] : []),
         ...(r.setupErrors.length ? [`Lỗi cài đặt: ${r.setupErrors.join(', ')}`] : []),
       ].join('\n');

@@ -65,7 +65,7 @@
       <div id="identifyOut" class="identify" hidden></div>
 
       <details open>
-        <summary>Nghe bus – chỉ nghe, không gửi gì lên xe</summary>
+        <summary>Nghe bus – app chỉ nghe, không gửi câu hỏi</summary>
         <div class="diag-row bus-ctl">
           <select id="busMode" aria-label="Chế độ nghe">
             <option value="diag">Chẩn đoán (ID 7xx)</option>
@@ -79,7 +79,7 @@
           <button id="btnBusListen">Nghe bus</button>
           <button id="btnBusCopy" hidden>Sao chép kết quả</button>
         </div>
-        <p class="hint">Trong lúc nghe app ngừng đọc dữ liệu (đồng hồ mờ đi), nên mọi câu hỏi nghe được đều đến từ thiết bị khác, vd HUD. "Tất cả" để xem cổng OBD có thấy dữ liệu xe tự phát hay không.</p>
+        <p class="hint">Trong lúc nghe app ngừng đọc dữ liệu (đồng hồ mờ đi), nên mọi câu hỏi nghe được đều đến từ thiết bị khác, vd HUD. Adapter clone lỗi có thể tự dò lại giao thức (gửi 0100, vô hại) – kết quả sẽ báo nếu vậy. "Tất cả" để xem cổng OBD có thấy dữ liệu xe tự phát hay không.</p>
         <div id="busOut"></div>
       </details>
 

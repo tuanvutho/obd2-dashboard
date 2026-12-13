@@ -248,9 +248,19 @@ export class DemoTransport extends Transport {
     let delay = 18 + Math.random() * 22; // giống độ trễ BLE thực tế
     let body;
 
-    if (cmd === 'ATMA' && this.cloneQuirk && !st.caf) {
-      // Giả lập clone "v2.1" thật (thử xe 2026-12-09): ATMA kèm ATCAF0 → NO DATA sau ~200 ms.
-      setTimeout(() => this.#emitChunked((st.echo ? rawCmd + '\r' : '') + 'NO DATA' + eol + eol + '>'), 200);
+    if (cmd === 'ATMA' && this.cloneQuirk && st.headers) {
+      // Giả lập clone "v2.1" thật (thử xe 2026-12-09, lần 2): khi ATH1, ATMA làm nó dò lại giao thức
+      // (SEARCHING... + tự hỏi 0100) rồi dừng sau ~0,4 s. CAF0 → NO DATA; CAF1 → in câu trả lời 0100.
+      // Khi ATH0: đứng im, không in gì cho tới khi bị dừng (xem nhánh bên dưới).
+      const sp = st.spaces ? ' ' : '';
+      const ans = st.caf ? ['7E8', '06', '41', '00', ...this.#car.bytesFor(0x00).map(hex2)].join(sp) : 'NO DATA';
+      setTimeout(() => this.#emitChunked((st.echo ? rawCmd + '\r' : '') + 'SEARCHING...' + eol + ans + eol + eol + '>'), 400);
+      return;
+    }
+    if (cmd === 'ATMA' && this.cloneQuirk) {
+      // Clone thật khi ATH0 (thử xe 2026-12-09, gõ tay ATMA): đứng im 8 s, không in dòng nào.
+      if (st.echo) setTimeout(() => this.#emitChunked(rawCmd + '\r'), 10);
+      this.#mon = setInterval(() => {}, 1000); // chỉ để #stopMonitor() biết đang "nghe"
       return;
     }
     if (cmd === 'ATMA') {
