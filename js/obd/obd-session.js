@@ -17,7 +17,9 @@ export const STATE_TEXT = {
 };
 
 const MAX_PIDS_PER_REQ = 6;
-const CAPS_VERSION = 2; // FR-025a: bản lưu khả năng adapter; bản cũ (không có v) bị bỏ qua
+const CAPS_VERSION = 3; // FR-025a: bản lưu khả năng adapter; bản khác số này bị bỏ qua (v2 có thể dò nhầm do HUD chen)
+const RETRY_CAPS_MS = 30000; // FR-029: hạ cấp tạm → thử lại mức đã lưu sau 30 s, mỗi lần hỏng gấp đôi
+const RETRY_CAPS_MAX_MS = 480000;
 const POLL_TIMEOUT = 1200; // FR-065: phản hồi bình thường < 300 ms
 
 function freshInfo() {
@@ -41,6 +43,7 @@ function freshStats() {
     errors: 0,
     timeouts: 0,
     noData: 0,
+    foreign: 0, // phản hồi chứa PID app không hỏi (FR-067)
     disconnects: 0,
     reconnects: 0,
     hz: 0,
@@ -82,6 +85,9 @@ export class ObdSession extends Emitter {
   #consecFail = 0;
   #caps = { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
   #capsKey = '';
+  #capsRetryAt = 0; // 0 = không có hạ cấp tạm
+  #capsRetryMs = RETRY_CAPS_MS;
+  #prevPids = ''; // PID của lệnh đọc liền trước, để nhận ra lệch nhịp (FR-067)
   #rateTimer = null;
   #once = new Set();
   #rateSnap = { cycles: 0, pidReads: 0, cmds: 0, t: 0 };
@@ -250,6 +256,9 @@ export class ObdSession extends Emitter {
     }
     this.info.elmVersion = r.lines.find((l) => /ELM|STN|OBD|v\d/i.test(l)) || r.lines.join(' ');
     this.#loadCaps();
+    this.#capsRetryAt = 0;
+    this.#capsRetryMs = RETRY_CAPS_MS;
+    this.#prevPids = '';
     await sleep(300); // một số clone cần nghỉ sau reset
 
     let allFailed = !r.ok;
@@ -360,7 +369,11 @@ export class ObdSession extends Emitter {
     Object.assign(this.#caps, patch);
     this.#applyCaps();
     if (reason) this.addLog('info', `${reason} (${persist ? 'đã lưu' : 'chỉ phiên này'})`);
-    if (!persist) return;
+    if (!persist) {
+      this.#capsRetryAt = performance.now() + this.#capsRetryMs;
+      this.#capsRetryMs = Math.min(RETRY_CAPS_MAX_MS, this.#capsRetryMs * 2);
+      return;
+    }
     const prev = this.settings.adapterCaps?.[this.#capsKey];
     const save = { maxPids: this.#caps.maxPids, respCount: this.#caps.respCount, v: CAPS_VERSION };
     // Giữ mức đã lưu nếu phiên này chỉ hạ tạm phần kia.
@@ -372,6 +385,20 @@ export class ObdSession extends Emitter {
     this.emit('caps', this.#capsKey, this.#caps);
   }
 
+  // FR-029: hết hạn hạ cấp tạm → trở lại mức đã lưu.
+  #retryCaps() {
+    if (!this.#capsRetryAt || performance.now() < this.#capsRetryAt) return;
+    this.#capsRetryAt = 0;
+    const saved = this.settings.adapterCaps?.[this.#capsKey];
+    if (saved?.v !== CAPS_VERSION) return;
+    this.#caps.maxPids = saved.maxPids;
+    this.#caps.respCount = saved.respCount;
+    this.#multiFail = 0;
+    this.#suffixTimeouts = 0;
+    this.#applyCaps();
+    this.addLog('info', `Thử khôi phục mức đã lưu: tối đa ${saved.maxPids} PID/lệnh, hậu tố ${saved.respCount ? 'bật' : 'tắt'}`);
+  }
+
   /** Gọi lại khi người dùng đổi cài đặt gộp PID / hậu tố. */
   refreshCaps() {
     this.#applyCaps();
@@ -381,6 +408,7 @@ export class ObdSession extends Emitter {
   forgetCaps() {
     if (this.settings.adapterCaps) delete this.settings.adapterCaps[this.#capsKey];
     this.#caps = { maxPids: MAX_PIDS_PER_REQ, respCount: true, probed: false };
+    this.#capsRetryAt = 0;
     this.#applyCaps();
     this.emit('caps', this.#capsKey, null);
   }
@@ -392,10 +420,17 @@ export class ObdSession extends Emitter {
     for (const n of [6, 4, 3, 2].filter((x) => x <= cand.length)) {
       const g = cand.slice(0, n);
       const cmd = '01' + g.map((d) => hex2(d.pid)).join('');
-      const r = await this.elm.send(cmd, { timeout: 1000 });
-      if (token !== this.#loopToken) return;
-      const got = r.ok ? parseMode01(r.lines) : new Map();
-      if (g.every((d) => got.has(d.pid))) {
+      let r;
+      let full = false;
+      // Thiếu dữ liệu / NO DATA có thể do HUD chen vào → thử lại tới 3 lần; TIMEOUT và '?' thì kết luận luôn.
+      for (let i = 0; i < 3 && !full; i++) {
+        r = await this.elm.send(cmd, { timeout: 1000 });
+        if (token !== this.#loopToken) return;
+        const got = r.ok ? parseMode01(r.lines) : new Map();
+        full = g.every((d) => got.has(d.pid));
+        if (r.error === 'TIMEOUT' || r.error === '?') break;
+      }
+      if (full) {
         best = n;
         break;
       }
@@ -443,6 +478,7 @@ export class ObdSession extends Emitter {
         continue;
       }
 
+      this.#retryCaps();
       const now = performance.now();
       const keys = new Set([...this.active, ...this.background]);
       const defs = [...keys].map((k) => PIDS[k]).filter((d) => d && this.#isReadable(d));
@@ -486,6 +522,8 @@ export class ObdSession extends Emitter {
     const frameBytes = 1 + g.reduce((s, d) => s + 1 + d.bytes, 0);
     const useCount = this.info.respCount && frameBytes <= 7; // chỉ khi chắc chắn vừa 1 frame CAN
     const cmd = '01' + g.map((d) => hex2(d.pid)).join('') + (useCount ? '1' : '');
+    const prevPids = this.#prevPids;
+    this.#prevPids = g.map((d) => d.pid).join();
     const r = await this.elm.send(cmd, { timeout: POLL_TIMEOUT });
     if (!this.elm) return;
 
@@ -534,6 +572,9 @@ export class ObdSession extends Emitter {
       this.#noDataCount.delete(d.key);
       got++;
     }
+    // FR-067: có PID app không hỏi = câu trả lời cho thiết bị khác (HUD) hoặc lệch nhịp → không phải adapter kém.
+    const foreign = [...m.keys()].some((pid) => !g.some((d) => d.pid === pid));
+    if (foreign) await this.#onForeign([...m.keys()].join() === prevPids);
     if (got) {
       this.#consecFail = 0;
       if (useCount) this.#suffixTimeouts = 0;
@@ -541,8 +582,17 @@ export class ObdSession extends Emitter {
       if (g.length > 1) this.#multiFail = 0;
     } else {
       this.#consecFail++;
-      if (g.length > 1) this.#multiFailed(g, 'không tách được phản hồi');
+      if (g.length > 1 && !foreign) this.#multiFailed(g, 'không tách được phản hồi');
     }
+  }
+
+  // Thường là HUD cùng hỏi: vòng sau đọc lại ngay. Chỉ khi phản hồi đúng bằng câu trả lời của
+  // lệnh liền trước mới nghi lệch nhịp → chờ phản hồi thừa.
+  async #onForeign(looksShifted) {
+    this.stats.foreign++;
+    if (!looksShifted) return;
+    const extra = await this.elm?.resync();
+    if (extra) this.addLog('info', 'Phản hồi bị lệch một nhịp so với lệnh → đã khớp lại');
   }
 
   // FR-029: clone "khai" hỗ trợ nhưng treo → hạ cấp dần: hậu tố → gộp PID → bỏ thông số.

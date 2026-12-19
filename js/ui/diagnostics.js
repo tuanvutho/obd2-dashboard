@@ -133,7 +133,7 @@ export class Diagnostics {
       ['Độ trễ TB', `${st.avgLatency.toFixed(0)} ms`, `gần nhất ${st.lastLatency.toFixed(0)} ms`],
       ['Gộp PID', inf.multiPid ? `Có (tối đa ${inf.maxPids})` : 'Không', `Hậu tố đếm: ${yesNo(inf.respCount)}`],
       ['Rớt kết nối', `${st.disconnects}`, `kết nối lại thành công ${st.reconnects} · thời gian ${uptime}`],
-      ['Lỗi', `${st.errors + st.timeouts}`, `timeout ${st.timeouts} · NO DATA ${st.noData}`],
+      ['Lỗi', `${st.errors + st.timeouts}`, `timeout ${st.timeouts} · NO DATA ${st.noData} · phản hồi lạ ${st.foreign}`],
     ];
     this.$('diagCards').innerHTML = cards
       .map(([k, v, sub]) => `<div class="card"><small>${esc(k)}</small><b>${esc(v)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`)

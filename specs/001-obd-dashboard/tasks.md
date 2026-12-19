@@ -60,6 +60,7 @@ Hiện tượng: khởi tạo OK, gộp PID qua phép thử, nhưng mỗi vòng 
 - [x] T38 Khung kết quả lệnh gõ tay dưới ô gửi lệnh thô (FR-064) – log chạy liên tục nên không đọc kịp
 - [x] T39 Lệnh TIMEOUT vẫn giữ các dòng đã nhận (`partial`), hiện trong khung lệnh gõ tay (FR-064)
 - [~] T40 Hạ cấp tạm không lưu vĩnh viễn; NO DATA của lệnh gộp với PID đã xác nhận không hạ cấp; bỏ bản caps cũ để dò lại (FR-025a, FR-029) – người dùng thấy đồng hồ chậm, trễ dần (2026-12-13)
+- [~] T41 Phản hồi lạ không làm hạ cấp, khớp lại khi lệch nhịp, tự khôi phục sau hạ cấp tạm, parser không nhận nhầm `0x41`, bước thử gộp thử lại 3 lần và bỏ bản caps v2 (FR-025a, FR-027, FR-029, FR-067) – người dùng báo trễ và tốc độ sai (2026-12-19); giả lập: HUD chen 2 lần liền làm trễ TB ~215 → ~385 ms, có từ trước Nghe bus; chờ thử xe
 - [ ] T34 Làm rõ phản hồi "lạ" trong log (`41100161` MAF, `410578`, `41046A`… dù app không hỏi) – nghi có thiết bị OBD khác cùng hỏi trên bus
 
 ## Kiểm thử chấp nhận

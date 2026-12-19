@@ -125,6 +125,18 @@ export class Elm327 extends Emitter {
     return this.#enqueue(run);
   }
 
+  /**
+   * Khớp lại cặp lệnh/phản hồi khi nghi bị lệch một nhịp (FR-067): chờ '>' thừa rồi bỏ.
+   * Trả true nếu đúng là có phản hồi thừa.
+   */
+  resync(timeout = 300) {
+    return this.#enqueue(async () => {
+      const raw = await this.#waitPrompt(timeout);
+      this.#buf = '';
+      return raw !== null;
+    });
+  }
+
   #enqueue(run) {
     const p = this.#queue.then(run, run);
     this.#queue = p.catch(() => {});
@@ -272,13 +284,14 @@ export function toMessages(lines) {
     const mf = /^([0-9A-F]):([0-9A-F]*)$/.exec(line);
     if (mf) {
       if (!cur) {
+        if (mf[1] !== '0') continue; // mất frame đầu → không biết dữ liệu thuộc PID nào
         cur = { len: Infinity, bytes: [] };
         msgs.push(cur);
       }
       cur.bytes.push(...hexBytes(mf[2]));
       continue;
     }
-    cur = null;
+    // Dòng đơn chen giữa các frame (ECU trả lời thiết bị khác) → không cắt đứt thông điệp đang ghép.
     if (/^[0-9A-F]+$/.test(line) && line.length % 2 === 0) msgs.push({ len: Infinity, bytes: hexBytes(line) });
   }
   return msgs.map((m) => m.bytes.slice(0, m.len));
@@ -291,10 +304,9 @@ export function toMessages(lines) {
 export function parseMode01(lines) {
   const out = new Map();
   for (const bytes of toMessages(lines)) {
-    // Bỏ qua byte rác ở đầu nếu có, tìm 0x41.
-    let i = bytes.indexOf(0x41);
-    if (i < 0) continue;
-    i++;
+    // Phải bắt đầu bằng 0x41: 0x41 nằm giữa có thể là dữ liệu (65 km/h = 0x41) → giá trị sai (FR-027).
+    if (bytes[0] !== 0x41) continue;
+    let i = 1;
     while (i < bytes.length) {
       const pid = bytes[i];
       const n = PID_LENGTH[pid];

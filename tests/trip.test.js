@@ -1,6 +1,7 @@
 // Kiểm thử không cần thư viện: mở tests/index.html qua static server.
 import { mafToLph, speedDensityMaf, trapezoid, odoDelta, tripDistance, per100, suggestCalib, pickFuelSource } from '../js/obd/fuel.js';
 import { TripRecorder, summarize } from '../js/obd/trip.js';
+import { parseMode01 } from '../js/obd/elm327.js';
 import { parseFrameLine, describeDiag, BusStats, looksLikeObd } from '../js/obd/bus-monitor.js';
 
 const results = [];
@@ -249,6 +250,19 @@ test('Không nhận nhầm gói tự phát bắt đầu bằng 01/41', () => {
   eq(looksLikeObd([0x41, 0x05, 0x78, 0x00]), false); // thừa byte
   eq(looksLikeObd([0x01, 0x0c, 0x0d]), true);
   eq(looksLikeObd([0x41, 0x0c, 0x1a, 0xf8, 0x0d, 0x32]), true);
+});
+
+// ---------------------------------------------------------------- parseMode01 (FR-027)
+
+test('Phản hồi nhiều frame bị gói khác chen giữa vẫn ghép đúng', () => {
+  const m = parseMode01(['008', '0:410C1AF80D32', '410578', '1:053C']);
+  eq(m.get(0x0d).join(','), '50');
+  eq(m.get(0x0c).join(','), '26,248');
+  eq(m.get(0x05).join(','), '60'); // giá trị trong câu trả lời của app, không phải gói chen
+});
+test('Byte dữ liệu 0x41 không bị coi là đầu phản hồi', () => {
+  eq(parseMode01(['1:410D99']).size, 0); // frame mất đầu
+  eq(parseMode01(['0C1A410D99']).size, 0);
 });
 
 // ---------------------------------------------------------------- hiển thị

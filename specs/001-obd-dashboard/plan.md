@@ -53,7 +53,8 @@ Dashboard rAF ◀──────────── đọc session.values, uns
 - Timeout → trả `{error:'TIMEOUT'}` và đặt cờ `needDrain`: lệnh kế tiếp chờ tối đa 400 ms để nuốt `>` đến muộn, tránh lệch cặp lệnh/phản hồi.
 - `interpret()`: bỏ echo, `SEARCHING...`, `BUS INIT: ...OK`; nếu không còn dòng dữ liệu mà có dòng lỗi → `ok:false, error:<tên lỗi>`.
 - `toMessages()`: dòng 3 ký tự hex = độ dài ISO-TP, dòng `N:` = frame tiếp → ghép rồi cắt theo độ dài.
-- `parseMode01()`: tìm `0x41`, rồi lặp `pid + n byte` theo `PID_LENGTH` → hỗ trợ cả phản hồi gộp.
+- `resync()` (FR-067): chờ `>` thừa rồi bỏ.
+- `parseMode01()`: thông điệp phải bắt đầu bằng `0x41`, rồi lặp `pid + n byte` theo `PID_LENGTH` → hỗ trợ cả phản hồi gộp.
 
 ### ObdSession (FR-004, FR-013, FR-021…028)
 - Trạng thái: `idle → connecting → init → searching → ready`, nhánh `nocar`, `reconnecting`, `error`.
@@ -62,7 +63,8 @@ Dashboard rAF ◀──────────── đọc session.values, uns
 - Hậu tố `1` chỉ thêm khi `1 + Σ(1+bytes) ≤ 7`.
 - Khả năng adapter nằm trong `caps = { maxPids, respCount }` (biến riêng của phiên, **không** reset ở `#connectEcu`). `info.multiPid / info.respCount / info.maxPids` chỉ là bản hiển thị của `caps` ∧ cài đặt người dùng ∧ xe CAN.
 - `caps` được nạp/lưu qua `settings.adapterCaps[key]` (key = tên thiết bị + chuỗi ATI); session phát sự kiện `caps` để `main.js` ghi localStorage (lớp obd không gọi localStorage).
-- Thứ tự hạ cấp khi treo: hậu tố → maxPids−1 → tắt gộp → bỏ thông số. `#learn(patch, reason, persist)`: `persist = true` chỉ cho kết quả `#probeMulti` và lỗi `?`; còn lại `persist = false` (đổi `#caps` của phiên, không ghi `settings.adapterCaps`). Bản lưu `{ maxPids, respCount, v: 2 }`; `#loadCaps` bỏ qua bản thiếu `v: 2`.
+- Thứ tự hạ cấp khi treo: hậu tố → maxPids−1 → tắt gộp → bỏ thông số. `#learn(patch, reason, persist)`: `persist = true` chỉ cho kết quả `#probeMulti` và lỗi `?`; còn lại `persist = false` (đổi `#caps` của phiên, không ghi `settings.adapterCaps`). Bản lưu `{ maxPids, respCount, v: 3 }`; `#loadCaps` bỏ qua bản khác `v: 3` (v2 có thể dò nhầm khi HUD chen).
+- Phản hồi lạ (FR-067): `#onForeign()` đếm; tập PID trả về trùng `#prevPids` (lệnh liền trước) thì `elm.resync()`. Không resync theo tần suất: HUD hỏi đều sẽ kích hoạt nhầm, tốn 300 ms. Hạ cấp tạm đặt `#capsRetryAt`; `#retryCaps()` đầu mỗi vòng đọc nạp lại mức đã lưu khi đến hạn.
 - Thống kê: bộ đếm + timer 1 s tính Hz; độ trễ trung bình trượt theo từng lệnh.
 - `exclusive(fn)`: tạm dừng poller để chạy nhận diện adapter / lệnh tay mà log không lẫn.
 - Nghe bus (FR-066): `Elm327.monitor(cmd, { durationMs, onLine })` là một mục trong hàng đợi lệnh như `send`. Trong lúc nghe, `#onData` chuyển từng dòng hoàn chỉnh cho `onLine` thay vì chờ `>`; gặp `>` sớm (adapter tự dừng, vd `BUFFER FULL`) thì kết thúc. Hết giờ ghi `' '` để dừng (không dùng CR vì CR lặp lệnh trước), chờ `>` tối đa 1,5 s, không có thì đặt `needDrain`. `ObdSession.listenBus()` chạy trong `exclusive`: với mỗi cấu hình trong thang lùi (FR-066) → `ATAR` + lệnh cài đặt → `monitor('ATMA')`; dừng sớm (< 1,5 s, 0 gói) thì thử cấu hình kế, hết thời gian thì thôi → luôn gửi lệnh trả lại. Lọc ID bằng phần mềm (`BusStats` nhận hàm `accept(idNum)`), không dùng `ATCF`/`ATCM`. Gom kết quả bằng hàm thuần `BusStats` trong `js/obd/bus-monitor.js` (không DOM, có test). Chế độ nghe im lặng (`ATCSM1`) là mặc định của ELM327 nên adapter không gửi ACK lên bus.
